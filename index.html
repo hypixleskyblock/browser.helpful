@@ -169,9 +169,28 @@
   .imgs { margin-bottom: 30px; }
   .img-row { display: flex; gap: 8px; overflow-x: auto; }
   .img-tile {
+    position: relative; overflow: hidden;
     flex: 0 0 150px; height: 120px; border-radius: 10px; display: grid; place-items: center;
     font-size: 54px; cursor: pointer;
   }
+  .img-tile .e { position: absolute; line-height: 1; }
+  .ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  canvas.art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  canvas.art.deep { filter: saturate(3) contrast(1.5); }
+  .img-tile .eyes, .img-tile .meme, .img-tile .arrow, .vid-thumb .len, .vid-thumb .click { z-index: 1; }
+  .img-tile .arrow { position: absolute; color: #f00; font-size: 40px; font-weight: bold; text-shadow: 0 0 3px #fff; }
+  .img-tile.blur .ph { filter: blur(3px); }
+  .img-tile .meme {
+    position: absolute; left: 4px; right: 4px; text-align: center;
+    font-family: Impact, "Arial Black", sans-serif; font-size: 15px; color: #fff; text-transform: uppercase;
+    text-shadow: 2px 2px 0 #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000; line-height: 1.05;
+  }
+  .img-tile .meme.top { top: 5px; } .img-tile .meme.bot { bottom: 5px; }
+  .img-tile .eyes { position: absolute; display: flex; gap: 2px; }
+  .img-tile .eyes span { width: 16px; height: 16px; background: #fff; border: 2px solid #000; border-radius: 50%; position: relative; }
+  .img-tile .eyes span::after { content: ""; position: absolute; width: 7px; height: 7px; background: #000; border-radius: 50%; top: var(--y); left: var(--x); }
+  .img-tile.blur .e { filter: blur(2px); }
+  .img-tile.deep { filter: saturate(4) contrast(1.6); }
   .img-cap { font-size: 12px; color: #5f6368; margin-top: 4px; width: 150px; }
 
   @media (max-width: 760px) { .ov-grid { grid-template-columns: 1fr; } }
@@ -302,7 +321,9 @@
     .vids, .news { margin-bottom: 30px; }
     .vids h2, .news h2 { font-size: 20px; font-weight: 400; margin-bottom: 10px; }
     .vid { display: flex; gap: 14px; margin-bottom: 14px; cursor: pointer; }
-    .vid-thumb { width: 160px; height: 90px; border-radius: 10px; display: grid; place-items: center; font-size: 40px; position: relative; flex-shrink: 0; }
+    .vid-thumb { width: 160px; height: 90px; border-radius: 10px; position: relative; flex-shrink: 0; overflow: hidden; }
+    .vid-thumb .click { position: absolute; left: 6px; top: 6px; right: 6px; font-family: Impact, "Arial Black", sans-serif; font-size: 16px; color: #ffe600; text-transform: uppercase; text-shadow: 2px 2px 0 #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000; line-height: 1; }
+    .vid-thumb.deep { filter: saturate(3) contrast(1.4); }
     .vid-thumb .len { position: absolute; bottom: 5px; right: 6px; background: rgba(0,0,0,.8); color: #fff; font-size: 11px; padding: 1px 4px; border-radius: 3px; }
     .vid b { color: #1a0dab; font-weight: 400; font-size: 17px; display: block; margin-bottom: 4px; }
     .vid span { font-size: 13px; color: #5f6368; }
@@ -333,7 +354,8 @@
     input.addEventListener("input", () => {
       if (hijacking) return;
       typed++;
-      if (typed >= limit) hijack();
+      // pasting, dragging text in, or typing past 4 letters all get cut off
+      if (typed >= limit || input.value.length > 4) hijack();
     });
 
     function hijack() {
@@ -521,6 +543,211 @@
   const emojis = ["🧱","🦆","🥒","🧦","🪿","🍞","🛞","🧀","🥔","🦝","🪣","🍌","🥯","🐐","🦩","🧽","🌽","🎺","🛁","🥫","🪑","🍕","🐸","🧲","🪥","🥨","🦔","🪴","🧇","🍄","🐌","🦙"];
   const bgs = ["#fde7e4","#e3f1fd","#fef6d8","#e5f5e8","#f1e8fd","#fff0e0","#e0f7f7"];
 
+  // ---------- real photos from online (Lorem Picsum) ----------
+  let photoN = 0;
+  const photo = (w, h) => `<img class="ph" src="https://picsum.photos/seed/hugh${Date.now()}${photoN++}${num(0,99999)}/${w}/${h}" alt="" loading="lazy" onerror="this.remove()">`;
+
+  // ---------- random stupid pictures ----------
+  const memeTop = t => rand([`when the ${t}`,`me and the ${t}`,`nobody:`,`POV: you are ${t}`,`${t} be like`,`when hugh sees`,`me at 3am:`,`the ${t} when`,`mom said`,`no thoughts`,`${t}?`,`bro really said`]);
+  const memeBot = t => rand([`hits different`,`💀💀💀`,`bruh`,`it's ${t} time`,`ok`,`not again`,`*vine boom*`,`why`,`gone wrong`,`help`,`${W()}`,`real`,`skill issue`,`hugh approved`,`it do be like that`]);
+  function sillyPic(t) {
+    const fx = chance(0.2) ? "deep" : "";
+    return `<div class="img-tile">${artBox("img", chance(0.8) ? memeTop(t) : "", chance(0.8) ? memeBot(t) : "", fx)}</div>`;
+  }
+
+  // ---------- YouTube-style thumbnail art (drawn on a canvas, works offline) ----------
+  const ART_COLORS = ["#ff2d55","#ffcc00","#00c3ff","#7cff4d","#ff7b00","#b14dff","#ff4dd2","#00e6a8"];
+  const SKINS = ["#ffd23f","#f4c095","#e0ac69","#c68642","#8d5524","#7cd4ff","#9dff7a","#ff9ecb"];
+
+  function artBox(kind, top, bot, fx) {
+    const w = kind === "vid" ? 320 : 300, h = kind === "vid" ? 180 : 240;
+    return `<canvas class="art${fx ? " " + fx : ""}" width="${w}" height="${h}" data-kind="${kind}" data-top="${encodeURIComponent(top || "")}" data-bot="${encodeURIComponent(bot || "")}"></canvas>`;
+  }
+
+  function makePlan(w, h, kind) {
+    return {
+      layout: rand(["reaction","vs","circle","meme","boom","reaction"]),
+      c1: rand(ART_COLORS), c2: rand(ART_COLORS), c3: rand(ART_COLORS),
+      skin1: rand(SKINS), skin2: rand(SKINS),
+      mood1: rand(["shock","shock","grin","cry","angry"]), mood2: rand(["shock","grin","cry","angry"]),
+      thing: rand(["box","money","boom","ball","diamond","box"]),
+      flip: chance(0.5), look: [Math.random()*2-1, Math.random()*2-1], rays: num(10, 18), rot: Math.random(),
+      photoBg: chance(0.6),
+    };
+  }
+
+  function drawArt(c) {
+    const ctx = c.getContext("2d"), w = c.width, h = c.height;
+    const d = c.dataset, top = decodeURIComponent(d.top), bot = decodeURIComponent(d.bot);
+    const p = makePlan(w, h, d.kind);
+    const render = img => { try { paint(ctx, w, h, p, top, bot, d.kind, img); } catch (e) {} };
+    render(null);
+    if (p.photoBg) {
+      const img = new Image();
+      img.onload = () => render(img);
+      img.src = `https://picsum.photos/seed/hugh${num(0, 999999)}/${w}/${h}`;
+    }
+  }
+
+  function paint(ctx, w, h, p, top, bot, kind, img) {
+    ctx.clearRect(0, 0, w, h);
+    // ---- background ----
+    if (p.layout === "vs") {
+      ctx.fillStyle = p.c1; ctx.fillRect(0, 0, w / 2, h);
+      ctx.fillStyle = p.c2; ctx.fillRect(w / 2, 0, w / 2, h);
+    } else {
+      burst(ctx, w / 2, h / 2, Math.max(w, h), p.c1, p.c2, p.rays, p.rot);
+    }
+    if (img) {
+      ctx.drawImage(img, 0, 0, w, h);
+      ctx.fillStyle = "rgba(0,0,0,.15)"; ctx.fillRect(0, 0, w, h);
+    }
+    const S = Math.min(w, h);
+    const L = p.flip ? w * 0.72 : w * 0.28, R = p.flip ? w * 0.28 : w * 0.72;
+
+    // ---- layouts ----
+    if (p.layout === "reaction") {
+      face(ctx, L, h * 0.6, S * 0.3, p.skin1, p.mood1, p.look);
+      thing(ctx, R, h * 0.58, S * 0.22, p.thing, p.c3);
+      redCircle(ctx, R, h * 0.58, S * 0.3);
+      arrow(ctx, L + (R - L) * 0.3, h * 0.25, R - (R - L) * 0.15, h * 0.42);
+    } else if (p.layout === "vs") {
+      face(ctx, w * 0.25, h * 0.6, S * 0.27, p.skin1, p.mood1, p.look);
+      face(ctx, w * 0.75, h * 0.6, S * 0.27, p.skin2, p.mood2, [-p.look[0], p.look[1]]);
+      bigText(ctx, "VS", w / 2, h * 0.58, S * 0.3, "#fff", "center");
+    } else if (p.layout === "circle") {
+      thing(ctx, w / 2, h * 0.58, S * 0.26, p.thing, p.c3);
+      redCircle(ctx, w / 2, h * 0.58, S * 0.36);
+      arrow(ctx, w * 0.1, h * 0.95, w / 2 - S * 0.3, h * 0.65);
+      face(ctx, w * 0.86, h * 0.78, S * 0.18, p.skin1, p.mood1, p.look);
+    } else if (p.layout === "boom") {
+      star(ctx, w / 2, h * 0.55, S * 0.5, S * 0.3, 14, "#ffcc00", "#ff4d00");
+      face(ctx, w / 2, h * 0.58, S * 0.26, p.skin1, p.mood1, p.look);
+    } else { // meme
+      face(ctx, w / 2, h * 0.55, S * 0.32, p.skin1, p.mood1, p.look);
+    }
+
+    // ---- text ----
+    if (kind === "vid") {
+      if (top) bigText(ctx, top, w * 0.04, h * 0.2, S * 0.17, "#ffe600", "left");
+    } else {
+      if (top) bigText(ctx, top, w / 2, h * 0.14, S * 0.11, "#fff", "center");
+      if (bot) bigText(ctx, bot, w / 2, h * 0.95, S * 0.11, "#fff", "center");
+    }
+  }
+
+  function burst(ctx, cx, cy, r, c1, c2, n, rot) {
+    ctx.fillStyle = c1; ctx.fillRect(0, 0, cx * 2, cy * 2);
+    ctx.fillStyle = c2;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rot, b = a + Math.PI / n;
+      ctx.beginPath(); ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a) * r * 2, cy + Math.sin(a) * r * 2);
+      ctx.lineTo(cx + Math.cos(b) * r * 2, cy + Math.sin(b) * r * 2);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  function face(ctx, x, y, r, skin, mood, look) {
+    ctx.lineWidth = Math.max(3, r * 0.07); ctx.strokeStyle = "#000";
+    // hands on cheeks when shocked
+    if (mood === "shock") {
+      ctx.fillStyle = skin;
+      [-1, 1].forEach(s => { ctx.beginPath(); ctx.ellipse(x + s * r * 0.95, y + r * 0.35, r * 0.28, r * 0.38, s * 0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); });
+    }
+    ctx.fillStyle = skin;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // eyes
+    const er = r * (mood === "shock" ? 0.3 : 0.24);
+    [-1, 1].forEach(s => {
+      const ex = x + s * r * 0.38, ey = y - r * 0.18;
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(ex, ey, er, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(ex + look[0] * er * 0.45, ey + look[1] * er * 0.45, er * 0.42, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(ex + look[0] * er * 0.45 - er * 0.12, ey + look[1] * er * 0.45 - er * 0.12, er * 0.12, 0, Math.PI * 2); ctx.fill();
+      // eyebrows
+      ctx.beginPath();
+      const tilt = mood === "angry" ? 0.25 : mood === "cry" ? -0.25 : -0.12;
+      ctx.moveTo(ex - er, ey - er * 1.4 - s * tilt * r * -1); ctx.lineTo(ex + er, ey - er * 1.4 + s * tilt * r * -1);
+      ctx.stroke();
+      if (mood === "cry") { ctx.fillStyle = "#4db8ff"; ctx.beginPath(); ctx.ellipse(ex, ey + er * 1.6, er * 0.3, er * 0.7, 0, 0, Math.PI * 2); ctx.fill(); }
+    });
+    // mouth
+    ctx.fillStyle = "#3a0000";
+    if (mood === "shock") {
+      ctx.beginPath(); ctx.ellipse(x, y + r * 0.45, r * 0.22, r * 0.32, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#ff5a7a"; ctx.beginPath(); ctx.ellipse(x, y + r * 0.62, r * 0.13, r * 0.09, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (mood === "grin") {
+      ctx.beginPath(); ctx.moveTo(x - r * 0.5, y + r * 0.25); ctx.quadraticCurveTo(x, y + r * 0.95, x + r * 0.5, y + r * 0.25); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.fillRect(x - r * 0.4, y + r * 0.27, r * 0.8, r * 0.12);
+    } else {
+      ctx.beginPath(); ctx.moveTo(x - r * 0.4, y + r * 0.6); ctx.quadraticCurveTo(x, y + r * 0.25, x + r * 0.4, y + r * 0.6); ctx.stroke();
+    }
+  }
+
+  function thing(ctx, x, y, r, kind, color) {
+    ctx.lineWidth = Math.max(3, r * 0.08); ctx.strokeStyle = "#000";
+    if (kind === "box") {
+      ctx.fillStyle = "#b5733a"; ctx.fillRect(x - r, y - r * 0.8, r * 2, r * 1.6); ctx.strokeRect(x - r, y - r * 0.8, r * 2, r * 1.6);
+      bigText(ctx, "?", x, y + r * 0.5, r * 1.4, "#ffe600", "center");
+    } else if (kind === "money") {
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = "#3fbf4a"; ctx.fillRect(x - r, y - r * 0.4 + i * r * 0.3 - r * 0.3, r * 2, r * 0.7); ctx.strokeRect(x - r, y - r * 0.4 + i * r * 0.3 - r * 0.3, r * 2, r * 0.7);
+      }
+      bigText(ctx, "$$$", x, y + r * 0.55, r * 0.7, "#fff", "center");
+    } else if (kind === "boom") {
+      star(ctx, x, y, r * 1.2, r * 0.6, 10, "#ffcc00", "#ff3b00");
+    } else if (kind === "diamond") {
+      ctx.fillStyle = "#6ff0ff"; ctx.beginPath();
+      ctx.moveTo(x, y + r); ctx.lineTo(x - r, y - r * 0.2); ctx.lineTo(x - r * 0.5, y - r * 0.8); ctx.lineTo(x + r * 0.5, y - r * 0.8); ctx.lineTo(x + r, y - r * 0.2); ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else {
+      ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,.6)"; ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.25, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  function redCircle(ctx, x, y, r) {
+    ctx.lineWidth = Math.max(4, r * 0.1);
+    ctx.strokeStyle = "#fff"; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth *= 0.6; ctx.strokeStyle = "#f00"; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  function arrow(ctx, x1, y1, x2, y2) {
+    const a = Math.atan2(y2 - y1, x2 - x1), len = Math.hypot(x2 - x1, y2 - y1), hw = Math.max(10, len * 0.18);
+    ctx.save(); ctx.translate(x1, y1); ctx.rotate(a);
+    ctx.beginPath();
+    ctx.moveTo(0, -hw * 0.3); ctx.lineTo(len - hw, -hw * 0.3); ctx.lineTo(len - hw, -hw * 0.7);
+    ctx.lineTo(len, 0); ctx.lineTo(len - hw, hw * 0.7); ctx.lineTo(len - hw, hw * 0.3); ctx.lineTo(0, hw * 0.3); ctx.closePath();
+    ctx.fillStyle = "#f00"; ctx.lineWidth = 3; ctx.strokeStyle = "#fff"; ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  function star(ctx, x, y, R, r, n, inner, outer) {
+    ctx.beginPath();
+    for (let i = 0; i < n * 2; i++) {
+      const rad = i % 2 ? r : R, a = (i / (n * 2)) * Math.PI * 2;
+      ctx.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad);
+    }
+    ctx.closePath();
+    ctx.fillStyle = outer; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = "#000"; ctx.stroke();
+    ctx.beginPath();
+    for (let i = 0; i < n * 2; i++) {
+      const rad = (i % 2 ? r : R) * 0.6, a = (i / (n * 2)) * Math.PI * 2 + 0.2;
+      ctx.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad);
+    }
+    ctx.closePath(); ctx.fillStyle = inner; ctx.fill();
+  }
+
+  function bigText(ctx, text, x, y, size, color, align) {
+    text = String(text).toUpperCase();
+    ctx.font = `900 ${size}px Impact, "Arial Black", sans-serif`;
+    // shrink to fit
+    const maxW = ctx.canvas.width * 0.92;
+    while (ctx.measureText(text).width > maxW && size > 8) { size -= 1; ctx.font = `900 ${size}px Impact, "Arial Black", sans-serif`; }
+    ctx.textAlign = align; ctx.lineJoin = "round";
+    ctx.lineWidth = size * 0.22; ctx.strokeStyle = "#000"; ctx.strokeText(text, x, y);
+    ctx.fillStyle = color; ctx.fillText(text, x, y);
+  }
+
   function search(term) {
     document.getElementById("home").style.display = "none";
     document.querySelector("footer").style.display = "none";
@@ -563,9 +790,9 @@
     const extras = [];
     extras.push(() => `<div class="paa"><h2>People also ask</h2>${pickN(paaT, num(3,5)).map(f => { const q = f(t); return `<div class="q"><div class="q-top">${q[0]}<span class="arr">⌄</span></div><div class="q-ans">${q[1]}</div></div>`; }).join("")}</div>`);
     if (chance(0.75)) extras.push(() => `<div class="imgs"><h2>Hughmages</h2><div class="img-row">${Array.from({length: num(5,8)}, () =>
-      `<div><div class="img-tile" style="background:${rand(bgs)}">${rand(emojis)}</div><div class="img-cap">${rand([t+" (real photo)", t+" in the wild", "Hugh with "+t, t+" at night", "rare "+t, t+" (not AI)"])}</div></div>`).join("")}</div></div>`);
+      `<div>${sillyPic(t)}<div class="img-cap">${rand([t+" (real photo)", t+" in the wild", "Hugh with "+t, t+" at night", "rare "+t, t+" (not AI)", "cursed "+t, t+" 4k HD", "my "+t+" at 3am", t+" but wrong", "found this in my "+W()])}</div></div>`).join("")}</div></div>`);
     if (chance(0.6)) extras.push(() => `<div class="vids"><h2>Hughdeos</h2>${Array.from({length: num(2,3)}, () => { const s = rand(["HughTube","HughTok"]); return `
-      <div class="vid" data-site="${s}"><div class="vid-thumb" style="background:${rand(bgs)}">${rand(emojis)}<span class="len">${num(0,59)}:${String(num(0,59)).padStart(2,"0")}</span></div>
+      <div class="vid" data-site="${s}"><div class="vid-thumb">${artBox("vid", chance(0.85) ? rand(["gone wrong","not clickbait","(3am)","he did what","must watch","insane","it worked?!","part 2","emotional","banned","$10,000","1 vs 100","last to leave","day 1"]) : "", "", chance(0.25) ? "deep" : "")}<span class="len">${num(0,59)}:${String(num(0,59)).padStart(2,"0")}</span></div>
       <div><b>${rand([`${T} PRANK GONE WRONG (cops called)`,`I spent 24 hours inside a ${t}`,`${T} but it gets faster every time`,`Hugh reacts to ${t}`,`${T} SPEEDRUN (world record)`,`Unboxing a ${num(100,999)} year old ${t}`,`${T} vs ${W()} - who wins?`])}</b>
       <span>${label(s)} · ${num(1,999)}K views · ${num(1,11)} ${rand(["days","weeks","months","years"])} ago</span></div></div>`; }).join("")}</div>`);
     if (chance(0.5)) extras.push(() => `<div class="news"><h2>Top stories</h2><div class="news-row">${Array.from({length: num(3,4)}, () => { const s = nextSite(); return `
@@ -578,6 +805,7 @@
 
     document.getElementById("resBody").innerHTML = html;
     window.scrollTo(0, 0);
+    document.querySelectorAll("#resBody canvas.art").forEach(drawArt);
 
     setTimeout(() => {
       document.getElementById("ovLoad").style.display = "none";
