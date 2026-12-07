@@ -1059,7 +1059,7 @@ const SkiGame = (() => {
         flipIn: 0, spinIn: 0, grabT: 0, airT: 0, crouch: 0, grab: 0, crashed: false, crashT: 0,
         tumble: 0, tumbleV: 0, skis: null, lastLand: -9, combo: 1, landedCount: 0, scarf: [],
       },
-      over: false, shake: 0, flash: 0, slowmo: 1, bestTrick: "", bestTrickPts: 0,
+      over: false, lives: 3, maxLives: 3, lifeFlash: 0, shake: 0, flash: 0, slowmo: 1, bestTrick: "", bestTrickPts: 0,
     };
     state.terrain.pts = [0]; state.terrain.lastX = 0; state.terrain.lastY = 0; state.terrain.x0 = 0;
     ensureTerrain(3000);
@@ -1175,7 +1175,8 @@ const SkiGame = (() => {
         const g2 = ground(sk.x); if (sk.y > g2 - 3) { sk.y = g2 - 3; sk.vy *= -0.4; sk.vx *= 0.7; sk.vr *= 0.6; }
       }
       if (s.mode === "title" && p.crashT > 1.2) { reset("title"); return; }
-      if (p.crashT > 1.6 && !s.over) gameOver();
+      if (s.lives > 0 && p.crashT > 1.3) { respawn(); return; }
+      if (s.lives <= 0 && p.crashT > 1.6 && !s.over) gameOver();
     } else if (p.grind) {
       // ---- grinding a rail
       const r = p.grind;
@@ -1279,6 +1280,8 @@ const SkiGame = (() => {
     }
 
     // entities
+    if (p.invuln > 0) p.invuln -= dt;
+    s.lifeFlash = Math.max(0, s.lifeFlash - dt);
     if (!p.crashed && s.mode === "play") collide(dt);
     for (const b of s.birds) { b.x += b.vx * dt; b.flap += dt * 12; }
     for (const c of s.coins) c.spin += dt * 4;
@@ -1388,8 +1391,27 @@ const SkiGame = (() => {
     p.skis = [0, 1].map(i => ({ x: p.x + (i ? 8 : -8), y: p.y - 4, vx: p.vx * R(0.6, 1.2), vy: -R(250, 520), r: p.rot, vr: R(-18, 18) }));
     puff(p.x, p.y, 40, "#ffffff", 320, 1);
     s.shake = 12; s.crashMsg = msg;
-    popup(msg, "#ff6b6b", true);
+    if (s.mode === "play") {
+      s.lives--; s.lifeFlash = 1.2;
+      popup(msg, "#ff6b6b", true, s.lives > 0 ? `${s.lives} ${s.lives === 1 ? "life" : "lives"} left` : "No lives left!");
+    } else popup(msg, "#ff6b6b", true);
     sfx.crash();
+  }
+
+  function respawn() {
+    const s = state, p = s.p;
+    const nx = Math.max(p.x, ...p.skis.map(k => k.x)) + 60;
+    p.x = nx; p.y = ground(nx); p.s = 380; p.vx = 0; p.vy = 0;
+    p.air = false; p.grind = null; p.crashed = false; p.crashT = 0; p.skis = null;
+    p.rot = slopeAngle(nx); p.spin = 0; p.flipIn = 0; p.spinIn = 0; p.grab = 0; p.grabT = 0; p.airT = 0;
+    p.charging = false; p.charge = 0; p.combo = 1; p.invuln = 2.2;
+    // clear the slope just ahead so you don't respawn into something
+    s.obstacles = s.obstacles.filter(o => o.x < nx - 50 || o.x > nx + 650);
+    s.birds = s.birds.filter(b => b.x < nx - 50 || b.x > nx + 800);
+    s.trail.push(null);
+    puff(nx, p.y, 26, "#ffffff", 200);
+    popup("BACK ON YOUR SKIS!", "#bff3c4");
+    tone(520, 0.1, "triangle", 0.07); setTimeout(() => tone(780, 0.15, "triangle", 0.07), 100);
   }
 
   function gameOver() {
@@ -1401,6 +1423,7 @@ const SkiGame = (() => {
 
   function collide(dt) {
     const s = state, p = s.p;
+    const safe = p.invuln > 0;
     const bx = p.x + Math.sin(p.rot) * 30, by = p.y - Math.cos(p.rot) * 30;
     const box = { l: bx - 13, r: bx + 13, t: by - 28, b: by + 26 };
     for (const o of s.obstacles) {
@@ -1408,6 +1431,7 @@ const SkiGame = (() => {
       const gy = ground(o.x);
       const ob = { l: o.x - o.w / 2 + 4, r: o.x + o.w / 2 - 4, t: gy - o.h + 4, b: gy };
       if (box.r > ob.l && box.l < ob.r && box.b > ob.t && box.t < ob.b) {
+        if (safe) continue;
         o.hit = true;
         if (o.type === "snowman") { puff(o.x, gy - 30, 30, "#fff", 260, 1); }
         if (o.type === "cone") { o.flyV = -400; }
@@ -1420,7 +1444,7 @@ const SkiGame = (() => {
       }
     }
     for (const b of s.birds) {
-      if (Math.abs(b.x - bx) < 26 && Math.abs(b.y - by) < 34) { b.vx = 300; b.vy = -200; return crash("Hit a bird!"); }
+      if (!safe && Math.abs(b.x - bx) < 26 && Math.abs(b.y - by) < 34) { b.vx = 300; b.vy = -200; return crash("Hit a bird!"); }
     }
     for (const c of s.coins) {
       if (c.got) continue;
@@ -1599,7 +1623,7 @@ const SkiGame = (() => {
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.tumble); ctx.translate(0, 30);
       drawSkier(ctx, { crouch: 0.7, grab: 0, spinCos: 1, t: s.t, speed: 0, noSkis: true, flail: true });
       ctx.restore();
-    } else {
+    } else if (!(p.invuln > 0 && Math.floor(s.t * 12) % 2 === 0)) {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rot);
@@ -2059,6 +2083,19 @@ const SkiGame = (() => {
     });
   }
 
+  function heart(x, y, r, color, shine) {
+    ctx.save(); ctx.translate(x, y);
+    ctx.beginPath();
+    ctx.moveTo(0, r * 0.9);
+    ctx.bezierCurveTo(-r * 1.4, -r * 0.1, -r * 0.8, -r * 1.2, 0, -r * 0.45);
+    ctx.bezierCurveTo(r * 0.8, -r * 1.2, r * 1.4, -r * 0.1, 0, r * 0.9);
+    ctx.closePath();
+    ctx.fillStyle = color; ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = "rgba(10,20,50,.6)"; ctx.stroke();
+    if (shine) { ctx.fillStyle = "rgba(255,255,255,.6)"; ctx.beginPath(); ctx.ellipse(-r * 0.45, -r * 0.35, r * 0.22, r * 0.14, -0.6, 0, TAU); ctx.fill(); }
+    ctx.restore();
+  }
+
   function drawHUD(pal) {
     const s = state, p = s.p;
     if (s.mode === "title") return drawTitle();
@@ -2073,6 +2110,15 @@ const SkiGame = (() => {
       ctx.fillStyle = HC.yellow; ctx.fillRect(24, 106, 120 * w, 5);
     }
     txt(`BEST ${Math.max(best, s.score).toLocaleString()}`, 24, (p.combo > 1 && s.t - p.lastLand < 3.5) ? 132 : 96, 13, "#fff", "left", 4, "700");
+
+    // lives (hearts) under the sound / close buttons
+    for (let i = 0; i < s.maxLives; i++) {
+      const alive = i < s.lives;
+      const justLost = i === s.lives && s.lifeFlash > 0;
+      const hx = W - 30 - (s.maxLives - 1 - i) * 34, hy = 84;
+      const sc = justLost ? 1 + Math.sin(s.lifeFlash * 20) * 0.25 : 1;
+      heart(hx, hy, 13 * sc, alive ? HC.red : justLost ? "#ff8a80" : "rgba(255,255,255,.3)", alive);
+    }
 
     // HUGHGLE letters
     const lx = W / 2 - 7 * 15;
@@ -2133,7 +2179,7 @@ const SkiGame = (() => {
     txt("CORK 7", W / 2, py + 122, 44, HC.blue, "center", 0);
     ctx.font = "italic 15px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
     ctx.fillText("A Hughgle Doodle  •  Winter Games", W / 2, py + 148);
-    const rows = [["HOLD SPACE", "Charge it up — let go to jump!"], ["← / →", "Backflip / Frontflip"], ["↓", "Spin — flip + spin = CORK!"], ["SHIFT / ↑", "Grab in the air"], ["Dodge", "rocks, snowmen, yetis & birds"]];
+    const rows = [["HOLD SPACE", "Charge it up — let go to jump!"], ["← / →", "Backflip / Frontflip"], ["↓", "Spin — flip + spin = CORK!"], ["SHIFT / ↑", "Grab in the air"], ["Dodge", "rocks, snowmen, yetis & birds — 3 lives!"]];
     rows.forEach(([k, v], i) => {
       ctx.font = "bold 14px Arial"; ctx.fillStyle = "#1a73e8"; ctx.textAlign = "right"; ctx.fillText(k, W / 2 - 14, py + 182 + i * 22);
       ctx.font = "14px Arial"; ctx.fillStyle = "#3c4043"; ctx.textAlign = "left"; ctx.fillText(v, W / 2 + 4, py + 182 + i * 22);
