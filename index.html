@@ -1473,7 +1473,7 @@ const SkiGame = (() => {
     // little fanfare
     [523, 659, 784, 1047, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, i === 5 ? 0.5 : 0.14, "square", 0.06), i * 110));
   }
-  const PRICE = { speed: 40, life: 51 };
+  const PRICE = { speed: 60, life: 70 };
   const MAX_LIVES_CAP = 5;
   function canBuy(what) {
     const s = state;
@@ -1671,7 +1671,7 @@ const SkiGame = (() => {
       if (c.got) continue;
       const cy = c.attach ? ground(c.x) + c.yOff : c.y;
       if (Math.abs(c.x - bx) < 26 && Math.abs(cy - by) < 40) {
-        c.got = true; c.gotT = 0; s.coinsGot++; s.wallet++; if (s.wallet === PRICE.speed && !s.shopShown) { s.shopShown = true; popup("SHOP OPEN!", HC.yellow, false, "press 1 = speed lvl (40) • 2 = life (51)"); } s.score += 20 * p.combo * (p.hughMode > 0 ? 2 : 1); sfx.coin();
+        c.got = true; c.gotT = 0; s.coinsGot++; s.wallet++; if (s.wallet === PRICE.speed && !s.shopShown) { s.shopShown = true; popup("SHOP OPEN!", HC.yellow, false, `press 1 = speed lvl (${PRICE.speed}) • 2 = life (${PRICE.life})`); } s.score += 20 * p.combo * (p.hughMode > 0 ? 2 : 1); sfx.coin();
       }
     }
     for (const it of s.items) {
@@ -2567,7 +2567,7 @@ const SkiGame = (() => {
     txt("CORK 7", W / 2, py + 122, 44, HC.blue, "center", 0);
     ctx.font = "italic 15px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
     ctx.fillText("A Hughgle Doodle  •  Winter Games", W / 2, py + 148);
-    const rows = [["HOLD SPACE", "Charge it up — let go to jump!"], ["← / →", "Backflip / Frontflip"], ["↓", "Spin — flip + spin = CORK!"], ["SHIFT", "Grab = float longer! Add ← → ↓ for new grabs"], ["1 / 2", "Shop: 40 coins = speed lvl, 51 = +1 life"]];
+    const rows = [["HOLD SPACE", "Charge it up — let go to jump!"], ["← / →", "Backflip / Frontflip"], ["↓", "Spin — flip + spin = CORK!"], ["SHIFT", "Grab = float longer! Add ← → ↓ for new grabs"], ["1 / 2", "Shop: 60 coins = speed lvl, 70 = +1 life"]];
     rows.forEach(([k, v], i) => {
       ctx.font = "bold 14px Arial"; ctx.fillStyle = "#1a73e8"; ctx.textAlign = "right"; ctx.fillText(k, W / 2 - 14, py + 182 + i * 22);
       ctx.font = "14px Arial"; ctx.fillStyle = "#3c4043"; ctx.textAlign = "left"; ctx.fillText(v, W / 2 + 4, py + 182 + i * 22);
