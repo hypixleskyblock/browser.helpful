@@ -1190,7 +1190,7 @@ const SkiGame = (() => {
       s.score += Math.round(120 * dt * p.combo);
       if (Math.random() < 0.8) state.particles.push({ x: p.x - 10, y: p.y, vx: -R(50, 200), vy: -R(20, 160), life: 0.35, max: 0.35, size: R(1.5, 3), color: chance(0.5) ? "#ffd54a" : "#fff3a0", g: 600, spark: true });
       if (Math.random() < 0.15) sfx.grind();
-      if (p.x > r.x2) { p.grind = null; p.air = true; p.vx = p.s * Math.cos(r.ang); p.vy = p.s * Math.sin(r.ang); p.airT = 0; p.flipIn = 0; p.spinIn = 0; p.grabT = 0; p.wasGrind = p.grindT; }
+      if (p.x > r.x2) { p.grind = null; p.air = true; p.vx = p.s * Math.cos(r.ang); p.vy = p.s * Math.sin(r.ang); p.airT = 0; p.flipIn = 0; p.spinIn = 0; p.grabT = 0; p.wasGrind = p.grindT; p.grabsUsed = {}; }
     } else if (!p.air) {
       // ---- on the ground
       const th = slopeAngle(p.x);
@@ -1203,7 +1203,7 @@ const SkiGame = (() => {
       const gy = ground(nx);
       if (gy > yb + 3) {
         p.air = true; p.vx = p.s * Math.cos(th); p.vy = vy; p.x = nx; p.y = yb;
-        p.airT = 0; p.flipIn = 0; p.spinIn = 0; p.grabT = 0; p.wasGrind = 0;
+        p.airT = 0; p.flipIn = 0; p.spinIn = 0; p.grabT = 0; p.wasGrind = 0; p.grabsUsed = {};
       } else {
         p.x = nx; p.y = gy;
         p.rot += angDiff(th, p.rot) * Math.min(1, dt * 18);
@@ -1229,13 +1229,15 @@ const SkiGame = (() => {
         if (K.back()) { p.rot -= FLIP_SPEED * gm * dt; p.flipIn -= FLIP_SPEED * gm * dt; flipping = true; }
         if (K.front()) { p.rot += FLIP_SPEED * gm * dt; p.flipIn += FLIP_SPEED * gm * dt; flipping = true; }
         if (K.spin()) { p.spin += SPIN_SPEED * gm * dt; p.spinIn += SPIN_SPEED * gm * dt; spinning = true; }
-        if (K.grab() && p.airT > 0.12) {
+        if (p.grabLock && !K.grab()) p.grabLock = false;
+        if (K.grab() && p.airT > 0.12 && !p.grabLock) {
           p.grabType = K.back() ? "tail" : K.front() ? "nose" : K.spin() ? "mute" : "hugh";
           p.grabsUsed = p.grabsUsed || {}; p.grabsUsed[p.grabType] = (p.grabsUsed[p.grabType] || 0) + dt;
           p.grabT += dt; p.grab = Math.min(1, p.grab + dt * 8);
           // GLIDE: grabbing makes you float so you can clear stuff and reach letters
-          if (p.vy > 0) { p.vy -= G * dt * 0.5; p.vy = Math.min(p.vy, 380); }
-          p.vx = Math.min(p.vx * (1 + 0.05 * dt), 760);
+          // a little float that fades out the longer you hold it (no flying forever!)
+          const floatK = 0.28 * clamp(1 - p.grabT / 1.1, 0, 1);
+          if (p.vy > 0) p.vy -= G * dt * floatK;
           // sparkly grab trail
           if (Math.random() < 0.7) s.particles.push({ x: p.x - 14, y: p.y - 20, vx: -R(30, 90), vy: R(-30, 30), life: 0.6, max: 0.6, size: R(2, 4), color: [HC.blue, HC.red, HC.yellow, HC.green][Math.floor(Math.random() * 4)], g: 40 });
         } else p.grab = Math.max(0, p.grab - dt * 8);
@@ -1407,6 +1409,7 @@ const SkiGame = (() => {
     const s = state, p = s.p;
     if (p.crashed) return;
     p.crashed = true; p.air = true; p.grind = null; p.crashT = 0; p.charging = false; p.charge = 0;
+    p.grab = 0; p.grabT = 0; p.grabType = null; p.grabsUsed = {}; p.grabLock = true; p.flipIn = 0; p.spinIn = 0;
     p.tumble = p.rot; p.tumbleV = R(-14, 14) || 9;
     if (!p.vx) { p.vx = p.s * Math.cos(slopeAngle(p.x)); p.vy = -200; }
     p.vx *= 0.7; p.vy = Math.min(p.vy, 0) - 280;
@@ -1427,6 +1430,7 @@ const SkiGame = (() => {
     p.air = false; p.grind = null; p.crashed = false; p.crashT = 0; p.skis = null;
     p.rot = slopeAngle(nx); p.spin = 0; p.flipIn = 0; p.spinIn = 0; p.grab = 0; p.grabT = 0; p.airT = 0;
     p.charging = false; p.charge = 0; p.combo = 1; p.invuln = 2.2;
+    p.grabType = null; p.grabsUsed = {}; p.grabLock = true; p.styleBoost = 0; p.crouch = 0.3;
     // clear the slope just ahead so you don't respawn into something
     s.obstacles = s.obstacles.filter(o => o.x < nx - 50 || o.x > nx + 650);
     s.birds = s.birds.filter(b => b.x < nx - 50 || b.x > nx + 800);
