@@ -873,7 +873,7 @@ const SkiGame = (() => {
   const CHARGE_TIME = 0.7;
   const FLIP_SPEED = 9.2;    // rad/s
   const SPIN_SPEED = 12.5;   // rad/s
-  const VIEW_H = 620;        // logical view height
+  const VIEW_H = 720;        // logical view height
 
   const HC = { blue: "#4285f4", red: "#ea4335", yellow: "#fbbc05", green: "#34a853" };
   const LETTERS = ["H","U","G","H","G","L","E"];
@@ -962,6 +962,8 @@ const SkiGame = (() => {
       addPts(t, len, u => base + Math.sin(u * TAU * 1.5 + ph) * 0.07 + (mog ? Math.sin(u * len / 18) * 0.45 : 0));
       if (s.mode === "play") spawnObstacles(startX + 150, t.lastX - 80, mog ? 0.5 : 1);
       if (chance(0.6)) spawnCoinRow(startX + R(100, 300), RI(4, 7));
+      // letters you can grab by riding or with a small hop
+      if (s.mode === "play" && chance(0.55)) { const lx = startX + R(250, Math.max(260, len - 150)); spawnLetter(lx, ground(lx) - R(40, 95)); }
     } else if (type === "kicker" || type === "bigkicker") {
       const big = type === "bigkicker";
       const rampLen = big ? R(140, 180) : R(90, 130), steep = big ? R(1.0, 1.25) : R(0.7, 0.95);
@@ -973,7 +975,7 @@ const SkiGame = (() => {
       addPts(t, land, u => lerp(big ? 0.95 : 0.8, 0.35, Math.pow(u, 2)));
       decorFlags(lipX);
       if (chance(0.7)) spawnCoinArc(lipX + 30, ground2(lipX) - (big ? 170 : 120), big ? 9 : 6, big ? 38 : 32);
-      if (s.mode === "play" && chance(big ? 0.55 : 0.3)) spawnLetter(lipX + (big ? 260 : 170), ground2(lipX) - (big ? 230 : 150));
+      if (s.mode === "play" && chance(big ? 0.7 : 0.5)) spawnLetter(lipX + (big ? 200 : 130), ground2(lipX) - (big ? 110 : 70));
       if (s.mode === "play" && chance(0.35 + diff * 0.3)) spawnBird(lipX + R(200, 450), ground2(lipX) - R(80, 220));
     } else if (type === "cliff") {
       addPts(t, 220, u => 0.28 + Math.sin(u * 6) * 0.03);
@@ -983,7 +985,7 @@ const SkiGame = (() => {
       addPts(t, 380, u => lerp(0.85, 0.35, u * u));
       state.cliffs.push({ x: edge });
       if (chance(0.6)) spawnCoinArc(edge + 40, ground2(edge) - 40, 6, 36);
-      if (s.mode === "play" && chance(0.4)) spawnLetter(edge + 200, ground2(edge) - 30);
+      if (s.mode === "play" && chance(0.6)) spawnLetter(edge + 140, ground2(edge) - 20);
     } else if (type === "rail") {
       addPts(t, 140, () => 0.3);
       const rx = t.lastX + 60, len = R(280, 460);
@@ -1010,9 +1012,9 @@ const SkiGame = (() => {
   // ------------------------------------------------------------ entities
   const OBS = {
     rock:    { w: 54, h: 34 },
-    snowman: { w: 30, h: 54 },
+    snowman: { w: 36, h: 70 },
     log:     { w: 64, h: 18 },
-    yeti:    { w: 40, h: 74 },
+    yeti:    { w: 50, h: 96 },
     cone:    { w: 22, h: 30 },
     penguin: { w: 22, h: 32 },
   };
@@ -1025,7 +1027,7 @@ const SkiGame = (() => {
         const type = pickW({ rock: 3, snowman: 2, log: 2, cone: 1.5, penguin: 1.5, yeti: 0.4 + diff * 1.2 });
         state.obstacles.push({ type, x, ...OBS[type], seed: Math.random(), hit: false });
       }
-      x += R(260, 520) - diff * 100;
+      x += R(380, 640) - diff * 120;
     }
   }
   function spawnCoinRow(x, n, off = -26) {
@@ -1128,7 +1130,7 @@ const SkiGame = (() => {
       if (lateLip) { p.vy -= power * 0.85; }
       else { p.vx = p.s * Math.cos(th); p.vy = p.s * Math.sin(th) - power; }
       if (charge > 0.97) { popup("MAX POP!", HC.yellow); state.shake = 3; }
-      p.air = true; p.grind = null; p.airT = 0; p.flipIn = 0; p.spinIn = 0; p.grabT = 0; p.jumpHold = true;
+      p.air = true; p.grind = null; p.airT = 0; p.flipIn = 0; p.spinIn = 0; p.grabT = 0; p.jumpHold = true; p.grabsUsed = {};
       p.crouch = 0;
       puff(p.x, p.y, 10, "#ffffff", 120);
       sfx.jump();
@@ -1161,8 +1163,8 @@ const SkiGame = (() => {
     s.shake = Math.max(0, s.shake - dt * 30);
     s.flash = Math.max(0, s.flash - dt * 3);
 
-    const minSpeed = s.mode === "title" ? 360 : 330 + Math.min(260, s.dist / 60);
-    const maxSpeed = 1150;
+    const minSpeed = s.mode === "title" ? 320 : 280 + Math.min(140, s.dist / 120);
+    const maxSpeed = 640;
 
     if (p.crashed) {
       p.crashT += dt;
@@ -1192,8 +1194,9 @@ const SkiGame = (() => {
     } else if (!p.air) {
       // ---- on the ground
       const th = slopeAngle(p.x);
-      p.s += (G * Math.sin(th) * 0.55 - 0.00028 * p.s * p.s - 15) * dt;
-      p.s = clamp(p.s, minSpeed, maxSpeed);
+      p.s += (G * Math.sin(th) * 0.38 - 0.0005 * p.s * p.s - 15) * dt;
+      if (p.styleBoost > 0) { p.styleBoost -= dt; p.s = Math.min(p.s + 90 * dt, maxSpeed + 60); }
+      p.s = clamp(p.s, minSpeed, maxSpeed + (p.styleBoost > 0 ? 60 : 0));
       const nx = p.x + p.s * Math.cos(th) * dt;
       const vy = p.s * Math.sin(th);
       const yb = p.y + vy * dt + 0.5 * G * dt * dt;
@@ -1226,7 +1229,16 @@ const SkiGame = (() => {
         if (K.back()) { p.rot -= FLIP_SPEED * gm * dt; p.flipIn -= FLIP_SPEED * gm * dt; flipping = true; }
         if (K.front()) { p.rot += FLIP_SPEED * gm * dt; p.flipIn += FLIP_SPEED * gm * dt; flipping = true; }
         if (K.spin()) { p.spin += SPIN_SPEED * gm * dt; p.spinIn += SPIN_SPEED * gm * dt; spinning = true; }
-        if (K.grab() && p.airT > 0.12) { p.grabT += dt; p.grab = Math.min(1, p.grab + dt * 8); } else p.grab = Math.max(0, p.grab - dt * 8);
+        if (K.grab() && p.airT > 0.12) {
+          p.grabType = K.back() ? "tail" : K.front() ? "nose" : K.spin() ? "mute" : "hugh";
+          p.grabsUsed = p.grabsUsed || {}; p.grabsUsed[p.grabType] = (p.grabsUsed[p.grabType] || 0) + dt;
+          p.grabT += dt; p.grab = Math.min(1, p.grab + dt * 8);
+          // GLIDE: grabbing makes you float so you can clear stuff and reach letters
+          if (p.vy > 0) { p.vy -= G * dt * 0.5; p.vy = Math.min(p.vy, 380); }
+          p.vx = Math.min(p.vx * (1 + 0.05 * dt), 760);
+          // sparkly grab trail
+          if (Math.random() < 0.7) s.particles.push({ x: p.x - 14, y: p.y - 20, vx: -R(30, 90), vy: R(-30, 30), life: 0.6, max: 0.6, size: R(2, 4), color: [HC.blue, HC.red, HC.yellow, HC.green][Math.floor(Math.random() * 4)], g: 40 });
+        } else p.grab = Math.max(0, p.grab - dt * 8);
       }
       // gentle auto-level (like a real skier spotting the landing)
       if (!flipping) p.rot += angDiff(velAng * 0.85, p.rot) * Math.min(1, dt * 4.5);
@@ -1346,7 +1358,16 @@ const SkiGame = (() => {
       }
       if (spinDeg >= 180) { names.push(spinDeg + ""); pts += halfSpins * 180; }
     }
-    if (grab) { names.push(pickGrab(p)); pts += Math.round(p.grabT * 500); }
+    if (grab) {
+      const GN = { hugh: "Hugh Grab", tail: "Tail Grab", nose: "Nose Grab", mute: "Mute Grab" };
+      const used = Object.keys(p.grabsUsed || {}).filter(k => p.grabsUsed[k] > 0.15);
+      used.forEach(k => names.push(GN[k]));
+      pts += Math.round(p.grabT * 700);
+      if (used.length >= 2) { pts += used.length * 400; popup("GRAB COMBO!", HC.green); }
+      if (p.grabT > 1) { pts += 500; popup("HUGE HANG TIME!", "#bff3c4"); }
+      // stylish landing = speed boost
+      p.styleBoost = 1.5;
+    }
     if (p.wasGrind > 0.3) { names.unshift("Rail Slide"); pts += Math.round(p.wasGrind * 300); }
     const bigAir = p.airT > 1.3;
     if (!onRail && bigAir && names.length) pts += Math.round(p.airT * 150);
@@ -1362,7 +1383,7 @@ const SkiGame = (() => {
       const nm = names.join(" + ");
       if (total > s.bestTrickPts) { s.bestTrickPts = total; s.bestTrick = nm; }
       popup(nm, "#fff", flips + halfSpins / 2 >= 3, `+${total.toLocaleString()}${p.combo > 1 ? "  ×" + p.combo + " COMBO" : ""}`);
-      if (perfect) { popup("PERFECT LANDING!", HC.yellow); p.s = Math.min(p.s * 1.12 + 40, 1150); sfx.perfect(); s.flash = 0.5; }
+      if (perfect) { popup("PERFECT LANDING!", HC.yellow); p.s = Math.min(p.s * 1.06 + 20, 640); sfx.perfect(); s.flash = 0.5; }
       sfx.trick(Math.min(8, names.length + flips));
       if (/Cork 7|Cork 1|Double Cork|Triple/.test(nm)) { s.flash = 1; s.shake = 6; }
     } else if (!onRail && p.airT > 0.9 && d < 0.16) {
@@ -1374,7 +1395,7 @@ const SkiGame = (() => {
       puff(p.x, p.y, 16 + Math.min(30, p.airT * 15), "#ffffff", 220);
       if (p.airT > 0.7) s.shake = Math.max(s.shake, 3);
     }
-    p.flipIn = 0; p.spinIn = 0; p.grabT = 0; p.grab = 0; p.wasGrind = 0; p.airT = 0;
+    p.flipIn = 0; p.spinIn = 0; p.grabT = 0; p.grab = 0; p.wasGrind = 0; p.airT = 0; p.grabsUsed = {};
   }
   function pickGrab(p) {
     const opts = ["Hugh Grab", "Mute Grab", "Safety Grab", "Japan Grab", "Tail Grab", "Hughgle Grab"];
@@ -1609,6 +1630,9 @@ const SkiGame = (() => {
     for (const c of s.coins) drawCoin(c);
     for (const it of s.items) if (!it.got) drawLetter(it);
     for (const b of s.birds) drawBird(b);
+    // "!" markers over danger ahead
+    for (const o of s.obstacles) if (!o.hit && o.x > p.x + 40) dangerMark(o.x, ground(o.x) - o.h - 30, o.x - p.x);
+    for (const b of s.birds) if (b.x > p.x + 40) dangerMark(b.x, b.y - 34, b.x - p.x);
 
     // shadow
     const gy = ground(p.x), hgt = gy - p.y;
@@ -1627,7 +1651,7 @@ const SkiGame = (() => {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rot);
-      drawSkier(ctx, { crouch: p.crouch, grab: p.grab, spinCos: Math.cos(p.spin), t: s.t, speed: p.s, air: p.air, rot: p.rot, grind: !!p.grind });
+      drawSkier(ctx, { crouch: p.crouch, grab: p.grab, grabType: p.grabType, spinCos: Math.cos(p.spin), t: s.t, speed: p.s, air: p.air, rot: p.rot, grind: !!p.grind });
       ctx.restore();
     }
 
@@ -1674,6 +1698,7 @@ const SkiGame = (() => {
     // flash
     if (s.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${s.flash * 0.35})`; ctx.fillRect(0, 0, Wl, Hl); }
 
+    edgeWarnings();
     drawHUD(pal);
   }
 
@@ -1733,7 +1758,7 @@ const SkiGame = (() => {
 
   function drawDecor(d, pal) {
     const gy = ground(d.x);
-    ctx.save(); ctx.globalAlpha = 0.78; ctx.translate(d.x, gy + 6); ctx.scale(d.s, d.s);
+    ctx.save(); ctx.globalAlpha = 0.55; ctx.translate(d.x, gy + 6); ctx.scale(d.s * 0.85, d.s * 0.85);
     if (d.kind === "pine") {
       const dark = mix("#1f5e46", pal.forest, 0.35 + d.shade * 0.2);
       ctx.fillStyle = "#6b4a2f"; ctx.fillRect(-4, -14, 8, 14);
@@ -1803,11 +1828,59 @@ const SkiGame = (() => {
     ctx.lineCap = "round";
   }
 
+  function dangerMark(x, y, dist) {
+    if (dist > 1400) return;
+    const a = clamp(1.3 - dist / 1200, 0.35, 1);
+    const bob = Math.sin(state.t * 8 + x) * 3;
+    ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y + bob);
+    ctx.fillStyle = HC.red; ctx.strokeStyle = "#fff"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(13, 9); ctx.lineTo(-13, 9); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "900 14px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("!", 0, 3);
+    ctx.restore(); ctx.textBaseline = "alphabetic";
+  }
+
+  function edgeWarnings() {
+    const s = state, p = s.p, cam = s.cam;
+    if (s.mode !== "play" || p.crashed) return;
+    const z = scale * cam.zoom, right = cam.x + cam.vw;
+    const names = { rock: "ROCK", snowman: "SNOWMAN", log: "LOG", yeti: "YETI!", cone: "CONE", penguin: "PENGUIN" };
+    const list = s.obstacles.filter(o => !o.hit && o.x > right - 20 && o.x < right + 900).map(o => ({ x: o.x, y: ground(o.x) - o.h / 2, n: names[o.type] }))
+      .concat(s.birds.filter(b => b.x > right - 20 && b.x < right + 900).map(b => ({ x: b.x, y: b.y, n: "BIRD" })));
+    list.slice(0, 3).forEach(o => {
+      const sy = clamp((o.y - cam.y) * z, 70, H - 60);
+      const close = 1 - (o.x - right) / 900;
+      ctx.save(); ctx.translate(W - 14, sy); ctx.globalAlpha = 0.5 + close * 0.5;
+      ctx.font = "900 13px Arial"; const tw = ctx.measureText(o.n).width;
+      ctx.fillStyle = HC.red; rr(ctx, -tw - 36, -14, tw + 36, 28, 14); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText(o.n + "  ▶", -10, 1);
+      ctx.fillText("⚠", -tw - 14, 1);
+      ctx.restore();
+    });
+    // where's the next letter?
+    const it = s.items.find(i => !i.got && i.x > right && i.x < right + 1500);
+    if (it) {
+      const sy = clamp((it.y - cam.y) * z, 70, H - 60);
+      const col = LETTER_COLORS[Math.max(0, s.letters.indexOf(false))];
+      ctx.save(); ctx.translate(W - 28, sy); ctx.globalAlpha = 0.85 + Math.sin(s.t * 6) * 0.15;
+      ctx.fillStyle = col; ctx.strokeStyle = "#fff"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, 15, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 16px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(LETTERS[Math.max(0, s.letters.indexOf(false))], 0, 1);
+      ctx.restore();
+    }
+    ctx.textBaseline = "alphabetic";
+  }
+
   function drawObstacle(o) {
     const gy = ground(o.x);
     ctx.save(); ctx.translate(o.x, gy + 2);
     if (o.hit && o.type !== "snowman") ctx.globalAlpha = 0.85;
     const t = state.t;
+    if (!o.hit) {
+      ctx.fillStyle = "rgba(20,30,70,.3)"; ctx.beginPath(); ctx.ellipse(3, 0, o.w * 0.7, 6, 0, 0, TAU); ctx.fill();
+      ctx.shadowColor = "rgba(10,15,40,.85)"; ctx.shadowBlur = 6;
+    }
     if (o.type === "rock") {
       ctx.fillStyle = "rgba(30,40,70,.28)"; ctx.beginPath(); ctx.ellipse(4, 1, 34, 6, 0, 0, TAU); ctx.fill();
       const pulse = 0.35 + 0.25 * Math.sin(t * 6 + o.seed * 10);
@@ -1823,14 +1896,30 @@ const SkiGame = (() => {
       ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(-14, -29); ctx.lineTo(-12, -31); ctx.lineTo(4, -34); ctx.lineTo(16, -27); ctx.quadraticCurveTo(2, -26, -14, -29); ctx.fill();
     } else if (o.type === "snowman") {
       if (o.hit) { ctx.restore(); return; }
-      ctx.fillStyle = "#fff"; ctx.strokeStyle = "#b8cde3"; ctx.lineWidth = 2;
-      [[0, -12, 14], [0, -32, 10.5], [0, -47, 8]].forEach(([a, b, r]) => { ctx.beginPath(); ctx.arc(a, b, r, 0, TAU); ctx.fill(); ctx.stroke(); });
-      ctx.fillStyle = "#222"; ctx.beginPath(); ctx.arc(-3, -49, 1.4, 0, TAU); ctx.arc(3, -49, 1.4, 0, TAU); ctx.fill();
-      ctx.fillStyle = "#ff8c1a"; ctx.beginPath(); ctx.moveTo(-2, -46); ctx.lineTo(-12, -44); ctx.lineTo(-2, -44); ctx.fill();
-      ctx.fillStyle = "#222"; ctx.fillRect(-7, -60, 14, 3); ctx.fillRect(-5, -70, 10, 10);
-      ctx.fillStyle = HC.red; ctx.fillRect(-5, -62, 10, 2);
-      ctx.strokeStyle = "#6b4a2f"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(-9, -34); ctx.lineTo(-20, -42 + Math.sin(t * 5) * 3); ctx.moveTo(9, -34); ctx.lineTo(20, -40); ctx.stroke();
+      ctx.shadowBlur = 0;
+      const balls = [[0, -15, 17], [0, -40, 13], [0, -60, 10]];
+      // thick dark outline first so it pops off the white snow
+      ctx.fillStyle = "#33507a";
+      balls.forEach(([a, b, r]) => { ctx.beginPath(); ctx.arc(a, b, r + 3, 0, TAU); ctx.fill(); });
+      balls.forEach(([a, b, r]) => {
+        const g = ctx.createRadialGradient(a - r * 0.4, b - r * 0.4, 1, a, b, r);
+        g.addColorStop(0, "#ffffff"); g.addColorStop(1, "#bcd3ec");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(a, b, r, 0, TAU); ctx.fill();
+      });
+      // buttons
+      ctx.fillStyle = "#222"; [-44, -36, -20, -10].forEach(y => { ctx.beginPath(); ctx.arc(-1, y, 1.8, 0, TAU); ctx.fill(); });
+      // scarf
+      ctx.fillStyle = HC.red; ctx.fillRect(-11, -52, 22, 5); ctx.fillRect(4, -52, 5, 14 + Math.sin(t * 6) * 2);
+      ctx.fillStyle = HC.yellow; ctx.fillRect(-11, -50.5, 22, 1.5);
+      // face
+      ctx.fillStyle = "#111"; ctx.beginPath(); ctx.arc(-4, -63, 1.8, 0, TAU); ctx.arc(3, -63, 1.8, 0, TAU); ctx.fill();
+      ctx.fillStyle = "#ff8c1a"; ctx.beginPath(); ctx.moveTo(-2, -60); ctx.lineTo(-16, -57); ctx.lineTo(-2, -57); ctx.closePath(); ctx.fill();
+      // hat
+      ctx.fillStyle = "#1a1a1a"; ctx.fillRect(-10, -72, 20, 4); ctx.fillRect(-7, -88, 14, 16);
+      ctx.fillStyle = HC.blue; ctx.fillRect(-7, -76, 14, 3);
+      // stick arms waving
+      ctx.strokeStyle = "#5a3a1e"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(-12, -42); ctx.lineTo(-28, -54 + Math.sin(t * 5) * 5); ctx.moveTo(12, -42); ctx.lineTo(28, -52 - Math.sin(t * 5) * 5); ctx.stroke();
     } else if (o.type === "log") {
       ctx.rotate(slopeAngle(o.x));
       ctx.fillStyle = "#8b5a2b"; ctx.fillRect(-32, -18, 64, 16);
@@ -1855,19 +1944,27 @@ const SkiGame = (() => {
       ctx.fillRect(-6, -1, 5, 2); ctx.fillRect(1, -1, 5, 2);
       ctx.fillStyle = HC.red; ctx.fillRect(-7, -24, 14, 3);
     } else if (o.type === "yeti") {
+      ctx.shadowBlur = 0;
       const bob = Math.sin(t * 4 + o.seed * 9) * 2;
       ctx.translate(0, bob);
-      ctx.fillStyle = "#eef4fb"; ctx.strokeStyle = "#9db4cc"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(0, -36, 20, 30, 0, 0, TAU); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.arc(0, -68, 13, 0, TAU); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#7fa3c7"; ctx.beginPath(); ctx.ellipse(-2, -66, 8, 7, 0, 0, TAU); ctx.fill();
-      ctx.fillStyle = "#111"; ctx.beginPath(); ctx.arc(-6, -68, 1.8, 0, TAU); ctx.arc(1, -68, 1.8, 0, TAU); ctx.fill();
-      ctx.fillStyle = "#c2185b"; ctx.beginPath(); ctx.ellipse(-3, -61, 4, 2.4, 0, 0, TAU); ctx.fill();
-      ctx.fillStyle = "#eef4fb";
-      const arm = Math.sin(t * 7 + o.seed) * 0.4;
-      ctx.save(); ctx.translate(-16, -48); ctx.rotate(-0.8 + arm); ctx.beginPath(); ctx.ellipse(0, -14, 6, 16, 0, 0, TAU); ctx.fill(); ctx.stroke(); ctx.restore();
-      ctx.save(); ctx.translate(16, -48); ctx.rotate(0.8 - arm); ctx.beginPath(); ctx.ellipse(0, -14, 6, 16, 0, 0, TAU); ctx.fill(); ctx.stroke(); ctx.restore();
-      ctx.fillStyle = "#9db4cc"; ctx.fillRect(-14, -8, 10, 8); ctx.fillRect(4, -8, 10, 8);
+      const fur = ctx.createLinearGradient(0, -100, 0, 0); fur.addColorStop(0, "#c9d6e8"); fur.addColorStop(1, "#7d93b3");
+      ctx.strokeStyle = "#1f2d4a"; ctx.lineWidth = 3.5; ctx.fillStyle = fur;
+      const arm = Math.sin(t * 7 + o.seed) * 0.45;
+      [[-20, -0.9 + arm], [20, 0.9 - arm]].forEach(([ax, r]) => { ctx.save(); ctx.translate(ax, -58); ctx.rotate(r); ctx.beginPath(); ctx.ellipse(0, -16, 8, 20, 0, 0, TAU); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#e8eef6"; [-4, 0, 4].forEach(cx => { ctx.beginPath(); ctx.moveTo(cx - 2, -34); ctx.lineTo(cx, -42); ctx.lineTo(cx + 2, -34); ctx.fill(); }); ctx.fillStyle = fur; ctx.restore(); });
+      ctx.beginPath(); ctx.ellipse(0, -42, 25, 36, 0, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#e4ecf5"; ctx.beginPath(); ctx.ellipse(0, -36, 14, 22, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = fur; ctx.beginPath(); ctx.arc(0, -82, 16, 0, TAU); ctx.fill(); ctx.stroke();
+      // face
+      ctx.fillStyle = "#4b6a99"; ctx.beginPath(); ctx.ellipse(-2, -80, 10, 9, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = "#ff1744"; ctx.shadowColor = "#ff1744"; ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.arc(-7, -83, 2.6, 0, TAU); ctx.arc(3, -83, 2.6, 0, TAU); ctx.fill(); ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#111"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(-11, -89); ctx.lineTo(-4, -86); ctx.moveTo(7, -89); ctx.lineTo(0, -86); ctx.stroke();
+      ctx.fillStyle = "#3a0b17"; ctx.beginPath(); ctx.ellipse(-2, -75, 6, 3.5, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(-6, -77); ctx.lineTo(-4.5, -73.5); ctx.lineTo(-3, -77); ctx.moveTo(1, -77); ctx.lineTo(2.5, -73.5); ctx.lineTo(4, -77); ctx.fill();
+      // feet
+      ctx.fillStyle = "#5d7396"; ctx.strokeStyle = "#1f2d4a"; ctx.lineWidth = 2.5;
+      [[-18, -9], [4, -9]].forEach(([fx, fy]) => { ctx.beginPath(); ctx.ellipse(fx + 7, fy + 4, 10, 5, 0, 0, TAU); ctx.fill(); ctx.stroke(); });
     }
     ctx.restore();
   }
@@ -1939,7 +2036,12 @@ const SkiGame = (() => {
     c.scale(sx, 1);
     c.lineCap = "round"; c.lineJoin = "round";
 
-    if (!o.noSkis) { drawSkiCtx(c, -2, 0, 0); drawSkiCtx(c, 4, -1.5, 1); }
+    const gt = grab > 0.3 ? (o.grabType || "hugh") : "";
+    if (!o.noSkis) {
+      const tw = { tail: [0.22, 0.22], nose: [-0.25, -0.25], mute: [0.2, -0.2], hugh: [0.12, -0.12] }[gt] || [0, 0];
+      c.save(); c.rotate(tw[0] * grab); drawSkiCtx(c, -2, 0, 0); c.restore();
+      c.save(); c.rotate(tw[1] * grab); drawSkiCtx(c, 4, -1.5, 1); c.restore();
+    }
 
     const knee = { x: 8 + cr * 4, y: -20 + cr * 7 };
     const hip = { x: -4 - cr * 3, y: -38 + cr * 13 };
@@ -1957,7 +2059,9 @@ const SkiGame = (() => {
     c.beginPath(); c.moveTo(sh.x + 2 - L * 0.6, sh.y - 6 + Math.sin(tt * 14 - 3) * 3); c.lineTo(sh.x + 2 - L * 0.75, sh.y - 7 + Math.sin(tt * 14 - 3.8) * 3.5); c.stroke();
 
     // back arm
-    const handB = grab > 0.3 ? { x: 16, y: -6 } : o.flail ? { x: -12, y: sh.y - 20 } : { x: sh.x + 16, y: sh.y + 22 };
+    const GH = { hugh: [{ x: 14, y: -6 }, { x: 24, y: -5 }], tail: [{ x: -22, y: -4 }, { x: -14, y: -6 }], nose: [{ x: 30, y: -9 }, { x: 22, y: -7 }], mute: [{ x: 4, y: -4 }, { x: 10, y: -6 }] };
+    const gh = GH[gt || "hugh"];
+    const handB = grab > 0.3 ? gh[0] : o.flail ? { x: -12, y: sh.y - 20 } : { x: sh.x + 16, y: sh.y + 22 };
     limb(c, sh.x - 2, sh.y + 3, handB.x - 4, handB.y, "#2f5fc4", 6.5, 0.4);
     if (!o.noSkis && grab < 0.3 && !o.flail) pole(c, handB.x - 4, handB.y, -14, 6);
 
@@ -2034,7 +2138,7 @@ const SkiGame = (() => {
     }
 
     // front arm
-    const handF = grab > 0.3 ? { x: 22, y: -4 } : o.flail ? { x: 22, y: sh.y - 22 } : { x: sh.x + 20, y: sh.y + 18 };
+    const handF = grab > 0.3 ? gh[1] : o.flail ? { x: 22, y: sh.y - 22 } : { x: sh.x + 20, y: sh.y + 18 };
     limb(c, sh.x + 2, sh.y + 3, handF.x, handF.y, HC.blue, 7, -0.3);
     c.fillStyle = "#222"; c.beginPath(); c.arc(handF.x, handF.y, 3.4, 0, TAU); c.fill(); // glove
     if (!o.noSkis && grab < 0.3 && !o.flail) pole(c, handF.x, handF.y, -8, 2);
@@ -2137,8 +2241,8 @@ const SkiGame = (() => {
       const flips = Math.floor((Math.abs(p.flipIn) + 1.4) / TAU), spin = Math.round(p.spinIn / Math.PI) * 180;
       let label = "";
       if (flips && spin >= 360) label = `${flips > 1 ? flips + "x " : ""}CORK ${spin}`;
-      else label = [flips ? `${flips > 1 ? flips + "x " : ""}${p.flipIn < 0 ? "BACKFLIP" : "FRONTFLIP"}` : "", spin >= 180 ? spin : "", p.grabT > 0.25 ? "GRAB" : ""].filter(Boolean).join(" + ");
-      if (label) txt(label, W / 2, H * 0.3, 26, "#fff", "center", 6);
+      else label = [flips ? `${flips > 1 ? flips + "x " : ""}${p.flipIn < 0 ? "BACKFLIP" : "FRONTFLIP"}` : "", spin >= 180 ? spin : "", p.grabT > 0.25 ? ({ hugh: "HUGH GRAB", tail: "TAIL GRAB", nose: "NOSE GRAB", mute: "MUTE GRAB" }[p.grabType] || "GRAB") : ""].filter(Boolean).join(" + ");
+      if (label) txt(label, W / 2, H * 0.44, 26, "#fff", "center", 6);
     }
 
     // popups
@@ -2155,7 +2259,7 @@ const SkiGame = (() => {
     // controls hint for first seconds
     if (s.t < 7 && !s.over) {
       ctx.globalAlpha = clamp(7 - s.t, 0, 1);
-      txt("HOLD SPACE to charge, let go to jump  •  ← → flip  •  ↓ spin  •  Shift grab", W / 2, H - 28, 15, "#fff", "center", 4, "700");
+      txt("HOLD SPACE to charge jump  •  ← → flip  •  ↓ spin  •  SHIFT grab = float! (+← tail, +→ nose, +↓ mute)", W / 2, H - 28, 15, "#fff", "center", 4, "700");
       ctx.globalAlpha = 1;
     }
     if (s.paused) { ctx.fillStyle = "rgba(0,10,40,.45)"; ctx.fillRect(0, 0, W, H); txt("PAUSED", W / 2, H / 2, 48, "#fff", "center", 8); txt("press P", W / 2, H / 2 + 34, 18, "#fff", "center", 4); }
@@ -2179,7 +2283,7 @@ const SkiGame = (() => {
     txt("CORK 7", W / 2, py + 122, 44, HC.blue, "center", 0);
     ctx.font = "italic 15px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
     ctx.fillText("A Hughgle Doodle  •  Winter Games", W / 2, py + 148);
-    const rows = [["HOLD SPACE", "Charge it up — let go to jump!"], ["← / →", "Backflip / Frontflip"], ["↓", "Spin — flip + spin = CORK!"], ["SHIFT / ↑", "Grab in the air"], ["Dodge", "rocks, snowmen, yetis & birds — 3 lives!"]];
+    const rows = [["HOLD SPACE", "Charge it up — let go to jump!"], ["← / →", "Backflip / Frontflip"], ["↓", "Spin — flip + spin = CORK!"], ["SHIFT", "Grab = float longer! Add ← → ↓ for new grabs"], ["Dodge", "rocks, snowmen, yetis & birds — 3 lives!"]];
     rows.forEach(([k, v], i) => {
       ctx.font = "bold 14px Arial"; ctx.fillStyle = "#1a73e8"; ctx.textAlign = "right"; ctx.fillText(k, W / 2 - 14, py + 182 + i * 22);
       ctx.font = "14px Arial"; ctx.fillStyle = "#3c4043"; ctx.textAlign = "left"; ctx.fillText(v, W / 2 + 4, py + 182 + i * 22);
