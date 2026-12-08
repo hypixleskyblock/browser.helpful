@@ -1171,8 +1171,10 @@ const SkiGame = (() => {
     s.shake = Math.max(0, s.shake - dt * 30);
     s.flash = Math.max(0, s.flash - dt * 3);
 
-    const minSpeed = s.mode === "title" ? 320 : 280 + Math.min(140, s.dist / 120) + s.speedLevel * 18;
-    const maxSpeed = 640 + s.speedLevel * 25 + (p.hughMode > 0 ? 60 : 0);
+    // every speed level = about 15% faster, you'll feel it!
+    const boost = 1 + s.speedLevel * 0.15;
+    const minSpeed = s.mode === "title" ? 320 : (280 + Math.min(140, s.dist / 120)) * boost;
+    const maxSpeed = 640 * boost + (p.hughMode > 0 ? 60 : 0);
 
     if (p.crashed) {
       p.crashT += dt;
@@ -1202,7 +1204,7 @@ const SkiGame = (() => {
     } else if (!p.air) {
       // ---- on the ground
       const th = slopeAngle(p.x);
-      p.s += (G * Math.sin(th) * 0.38 - 0.0005 * p.s * p.s - 15) * dt;
+      p.s += (G * Math.sin(th) * 0.38 - 0.0005 * p.s * p.s / (boost * boost) - 15 + s.speedLevel * 35) * dt;
       if (p.styleBoost > 0) { p.styleBoost -= dt; p.s = Math.min(p.s + 90 * dt, maxSpeed + 60); }
       p.s = clamp(p.s, minSpeed, maxSpeed + (p.styleBoost > 0 ? 60 : 0));
       const nx = p.x + p.s * Math.cos(th) * dt;
@@ -1503,7 +1505,7 @@ const SkiGame = (() => {
     if (what === "speed") {
       s.speedLevel++;
       popup(`⚡ SPEED LV ${s.speedLevel + 1}!`, "#7cf3ff", true, `-${PRICE.speed} coins`);
-      s.p.s += 60;
+      s.p.s *= 1.15;
     } else {
       if (s.lives >= s.maxLives) s.maxLives = Math.min(MAX_LIVES_CAP, s.maxLives + 1);
       s.lives++; s.lifeFlash = 0;
@@ -1899,6 +1901,20 @@ const SkiGame = (() => {
     }
     ctx.globalAlpha = 1;
 
+    // speed lines (more speed level = more lines)
+    if (s.mode === "play" && !p.crashed && (s.speedLevel > 0 || p.s > 600)) {
+      s.lines = s.lines || [];
+      const want = Math.min(40, 6 + s.speedLevel * 8);
+      while (s.lines.length < want) s.lines.push({ x: Math.random() * W, y: Math.random() * H, l: R(40, 140), v: R(0.8, 1.4) });
+      ctx.strokeStyle = "#ffffff"; ctx.lineCap = "round";
+      for (const ln of s.lines) {
+        ln.x -= p.s * ln.v * 0.045 * (1 + s.speedLevel * 0.3);
+        if (ln.x + ln.l < 0) { ln.x = W + R(0, 200); ln.y = Math.random() * H; }
+        ctx.globalAlpha = Math.min(0.5, 0.12 + s.speedLevel * 0.07); ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(ln.x, ln.y); ctx.lineTo(ln.x + ln.l, ln.y); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
     // flash
     if (s.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${s.flash * 0.35})`; ctx.fillRect(0, 0, Wl, Hl); }
 
@@ -2488,7 +2504,7 @@ const SkiGame = (() => {
 
     // score
     txt(s.score.toLocaleString(), 22, 48, 34, "#fff", "left", 7);
-    txt(`${Math.floor(s.dist)} m`, 24, 72, 14, "#e8f1ff", "left", 4, "700");
+    txt(`${Math.floor(s.dist)} m  •  ${Math.round(p.s / 8)} km/h`, 24, 72, 14, "#e8f1ff", "left", 4, "700");
     drawShop();
     if (p.combo > 1 && s.t - p.lastLand < 3.5) {
       const w = clamp(1 - (s.t - p.lastLand) / 3.5, 0, 1);
