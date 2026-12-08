@@ -961,7 +961,7 @@ const SkiGame = (() => {
       const mog = type === "moguls";
       addPts(t, len, u => base + Math.sin(u * TAU * 1.5 + ph) * 0.07 + (mog ? Math.sin(u * len / 18) * 0.45 : 0));
       if (s.mode === "play") spawnObstacles(startX + 150, t.lastX - 80, mog ? 0.5 : 1);
-      if (chance(0.6)) spawnCoinRow(startX + R(100, 300), RI(4, 7));
+      if (chance(0.9)) spawnCoinRow(startX + R(100, 300), RI(5, 9));
       // letters you can grab by riding or with a small hop
       if (s.mode === "play" && chance(0.55)) { const lx = startX + R(250, Math.max(260, len - 150)); spawnLetter(lx, ground(lx) - R(40, 95)); }
     } else if (type === "kicker" || type === "bigkicker") {
@@ -974,7 +974,7 @@ const SkiGame = (() => {
       const land = big ? R(500, 650) : R(330, 450);
       addPts(t, land, u => lerp(big ? 0.95 : 0.8, 0.35, Math.pow(u, 2)));
       decorFlags(lipX);
-      if (chance(0.7)) spawnCoinArc(lipX + 30, ground2(lipX) - (big ? 170 : 120), big ? 9 : 6, big ? 38 : 32);
+      if (chance(0.9)) spawnCoinArc(lipX + 30, ground2(lipX) - (big ? 170 : 120), big ? 9 : 6, big ? 38 : 32);
       if (s.mode === "play" && chance(big ? 0.7 : 0.5)) spawnLetter(lipX + (big ? 200 : 130), ground2(lipX) - (big ? 110 : 70));
       if (s.mode === "play" && chance(0.35 + diff * 0.3)) spawnBird(lipX + R(200, 450), ground2(lipX) - R(80, 220));
     } else if (type === "cliff") {
@@ -984,7 +984,7 @@ const SkiGame = (() => {
       addPts(t, drop / 3.5, () => 3.5);
       addPts(t, 380, u => lerp(0.85, 0.35, u * u));
       state.cliffs.push({ x: edge });
-      if (chance(0.6)) spawnCoinArc(edge + 40, ground2(edge) - 40, 6, 36);
+      if (chance(0.85)) spawnCoinArc(edge + 40, ground2(edge) - 40, 6, 36);
       if (s.mode === "play" && chance(0.6)) spawnLetter(edge + 140, ground2(edge) - 20);
     } else if (type === "rail") {
       addPts(t, 140, () => 0.3);
@@ -1050,7 +1050,7 @@ const SkiGame = (() => {
   // ------------------------------------------------------------ setup
   function reset(mode = "play") {
     state = {
-      mode, t: 0, dist: 0, score: 0, coinsGot: 0,
+      mode, t: 0, dist: 0, score: 0, coinsGot: 0, wallet: 0, shopShown: false, shopBtns: [], bought: 0,
       terrain: newTerrain(),
       obstacles: [], coins: [], items: [], birds: [], rails: [], cliffs: [], flags: [], decor: [],
       particles: [], popups: [], trail: [],
@@ -1086,12 +1086,19 @@ const SkiGame = (() => {
     if (!running) return;
     const k = e.key === " " ? " " : e.key;
     if ([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k)) e.preventDefault();
+    if (state && state.confirm) {
+      if (down && (k === "y" || k === "Y" || k === "Enter")) { const w = state.confirm.what; state.confirm = null; buy(w); }
+      else if (down && (k === "n" || k === "N" || k === "Escape" || k === "1" || k === "2")) { state.confirm = null; tone(300, 0.08, "triangle", 0.05); }
+      keys = {}; return;
+    }
     if (down && !keys[k]) press(k);
     if (!down && keys[k]) release(k);
     keys[k] = down;
     if (k === "Escape" && down) close();
     if ((k === "m" || k === "M") && down) muted = !muted;
     if ((k === "p" || k === "P") && down && state.mode === "play") state.paused = !state.paused;
+    if (k === "1" && down) askBuy("speed");
+    if (k === "2" && down) askBuy("life");
   }
   function press(k) {
     if (state.mode === "title" || state.over) {
@@ -1154,6 +1161,7 @@ const SkiGame = (() => {
     const s = state, p = s.p;
     s.t += dt;
     if (s.paused) return;
+    if (s.confirm) { s.confirm.t += dt; return; }
     if (p.charging) {
       const before = p.charge;
       p.charge = Math.min(1, p.charge + dt / CHARGE_TIME);
@@ -1465,6 +1473,47 @@ const SkiGame = (() => {
     // little fanfare
     [523, 659, 784, 1047, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, i === 5 ? 0.5 : 0.14, "square", 0.06), i * 110));
   }
+  const PRICE = { speed: 40, life: 51 };
+  const MAX_LIVES_CAP = 5;
+  function canBuy(what) {
+    const s = state;
+    if (!s || s.mode !== "play" || s.over || s.p.crashed) return false;
+    if (s.wallet < PRICE[what]) return false;
+    if (what === "life" && s.lives >= MAX_LIVES_CAP) return false;
+    return true;
+  }
+  function askBuy(what) {
+    const s = state;
+    if (!canBuy(what)) return buy(what); // shows "need more coins"
+    s.confirm = { what, t: 0 };
+    s.p.charging = false; s.p.charge = 0; keys = {};
+    tone(520, 0.08, "triangle", 0.06);
+  }
+  function buy(what) {
+    const s = state;
+    if (!canBuy(what)) {
+      if (s && s.mode === "play" && !s.over) {
+        tone(160, 0.15, "square", 0.05);
+        if (what === "life" && s.lives >= MAX_LIVES_CAP) popup("Max lives!", "#ffb4ab");
+        else popup(`Need ${PRICE[what] - s.wallet} more coins`, "#ffb4ab");
+      }
+      return;
+    }
+    s.wallet -= PRICE[what]; s.bought++;
+    if (what === "speed") {
+      s.speedLevel++;
+      popup(`⚡ SPEED LV ${s.speedLevel + 1}!`, "#7cf3ff", true, `-${PRICE.speed} coins`);
+      s.p.s += 60;
+    } else {
+      if (s.lives >= s.maxLives) s.maxLives = Math.min(MAX_LIVES_CAP, s.maxLives + 1);
+      s.lives++; s.lifeFlash = 0;
+      popup("❤ +1 LIFE!", "#ff8a80", true, `-${PRICE.life} coins`);
+    }
+    for (let i = 0; i < 50; i++) s.confetti.push(newConfetti(true));
+    launchRocket(); launchRocket();
+    [660, 880, 1320].forEach((f, i) => setTimeout(() => tone(f, 0.12, "triangle", 0.08), i * 80));
+  }
+
   function launchRocket() {
     const s = state; if (!s) return;
     s.rockets.push({ x: R(W * 0.15, W * 0.85), y: H + 10, vx: R(-40, 40), vy: -R(H * 0.95, H * 1.25), fuse: R(0.7, 1.1),
@@ -1622,7 +1671,7 @@ const SkiGame = (() => {
       if (c.got) continue;
       const cy = c.attach ? ground(c.x) + c.yOff : c.y;
       if (Math.abs(c.x - bx) < 26 && Math.abs(cy - by) < 40) {
-        c.got = true; c.gotT = 0; s.coinsGot++; s.score += 20 * p.combo * (p.hughMode > 0 ? 2 : 1); sfx.coin();
+        c.got = true; c.gotT = 0; s.coinsGot++; s.wallet++; if (s.wallet === PRICE.speed && !s.shopShown) { s.shopShown = true; popup("SHOP OPEN!", HC.yellow, false, "press 1 = speed lvl (40) • 2 = life (51)"); } s.score += 20 * p.combo * (p.hughMode > 0 ? 2 : 1); sfx.coin();
       }
     }
     for (const it of s.items) {
@@ -2357,13 +2406,90 @@ const SkiGame = (() => {
     ctx.restore();
   }
 
+  function coinIcon(x, y, r) {
+    const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 1, x, y, r);
+    g.addColorStop(0, "#fff7c2"); g.addColorStop(0.5, "#ffd23f"); g.addColorStop(1, "#e0a400");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    ctx.strokeStyle = "#b37f00"; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = "#b37f00"; ctx.font = `bold ${r * 1.2}px Arial`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("H", x, y + 1);
+    ctx.textBaseline = "alphabetic";
+  }
+  function drawShop() {
+    const s = state;
+    const bx = 22, by = H - 118;
+    // wallet
+    ctx.fillStyle = "rgba(10,20,60,.55)"; rr(ctx, bx, by, 196, 34, 17); ctx.fill();
+    coinIcon(bx + 18, by + 17, 11);
+    txt(`${s.wallet}`, bx + 36, by + 24, 18, "#ffe082", "left", 4, "900");
+    // progress toward next thing
+    const goal = s.wallet < PRICE.speed ? PRICE.speed : PRICE.life;
+    const pw = 96, px = bx + 88, py = by + 13;
+    ctx.fillStyle = "rgba(255,255,255,.25)"; rr(ctx, px, py, pw, 8, 4); ctx.fill();
+    ctx.fillStyle = s.wallet >= goal ? HC.green : HC.yellow; rr(ctx, px, py, Math.max(6, pw * Math.min(1, s.wallet / goal)), 8, 4); ctx.fill();
+    // buttons
+    const btns = [
+      { what: "speed", label: "⚡ SPEED LV", price: PRICE.speed, key: "1", col: "#00b8d4" },
+      { what: "life", label: "❤ +1 LIFE", price: PRICE.life, key: "2", col: "#e53935" },
+    ];
+    s.shopBtns = [];
+    btns.forEach((b, i) => {
+      const x = bx + i * 102, y = by + 42, w = 96, h = 52;
+      const ok = canBuy(b.what);
+      ctx.save();
+      if (ok) { ctx.shadowColor = b.col; ctx.shadowBlur = 12 + Math.sin(s.t * 8) * 6; }
+      ctx.fillStyle = ok ? b.col : "rgba(10,20,60,.45)"; rr(ctx, x, y, w, h, 12); ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = ok ? "#fff" : "rgba(255,255,255,.3)"; ctx.lineWidth = 2; rr(ctx, x, y, w, h, 12); ctx.stroke();
+      ctx.globalAlpha = ok ? 1 : 0.6;
+      ctx.font = "900 12px Arial"; ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(b.label, x + w / 2, y + 20);
+      coinIcon(x + w / 2 - 18, y + 36, 7);
+      ctx.font = "900 13px Arial"; ctx.fillStyle = ok ? "#fff" : "#ffe082"; ctx.textAlign = "left"; ctx.fillText(`${b.price}`, x + w / 2 - 8, y + 41);
+      // key hint
+      ctx.fillStyle = "rgba(255,255,255,.9)"; rr(ctx, x + w - 20, y - 8, 18, 18, 5); ctx.fill();
+      ctx.fillStyle = "#1a2350"; ctx.font = "900 11px Arial"; ctx.textAlign = "center"; ctx.fillText(b.key, x + w - 11, y + 5);
+      ctx.globalAlpha = 1;
+      s.shopBtns.push({ x, y, w, h, what: b.what });
+    });
+  }
+
+  function drawConfirm() {
+    const s = state, c = s.confirm;
+    const pop = Math.min(1, c.t * 6);
+    ctx.fillStyle = `rgba(5,10,35,${0.45 * pop})`; ctx.fillRect(0, 0, W, H);
+    const w = Math.min(360, W - 40), h = 190, x = W / 2 - w / 2, y = H / 2 - h / 2;
+    ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(0.8 + 0.2 * pop, 0.8 + 0.2 * pop); ctx.translate(-W / 2, -H / 2);
+    panel(x, y, w, h);
+    const isSpeed = c.what === "speed";
+    ctx.textAlign = "center";
+    ctx.font = "900 20px Arial"; ctx.fillStyle = "#202124";
+    ctx.fillText(isSpeed ? "⚡ Buy a Speed Level?" : "❤ Buy an extra Life?", W / 2, y + 44);
+    ctx.font = "14px Arial"; ctx.fillStyle = "#5f6368";
+    ctx.fillText(isSpeed ? `You'll go faster (LV ${s.speedLevel + 1} → ${s.speedLevel + 2})` : `${s.lives} → ${s.lives + 1} lives`, W / 2, y + 68);
+    coinIcon(W / 2 - 46, y + 94, 10);
+    ctx.font = "900 16px Arial"; ctx.fillStyle = "#202124"; ctx.textAlign = "left";
+    ctx.fillText(`${PRICE[c.what]}  (you have ${s.wallet})`, W / 2 - 30, y + 100);
+    const bw = (w - 60) / 2, by = y + 124;
+    s.confirmBtns = [
+      { x: x + 20, y: by, w: bw, h: 44, yes: true },
+      { x: x + 40 + bw, y: by, w: bw, h: 44, yes: false },
+    ];
+    s.confirmBtns.forEach(b => {
+      ctx.fillStyle = b.yes ? HC.green : "#e8eaed"; rr(ctx, b.x, b.y, b.w, b.h, 22); ctx.fill();
+      ctx.fillStyle = b.yes ? "#fff" : "#3c4043"; ctx.font = "900 15px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(b.yes ? "YES  (Y)" : "NO  (N)", b.x + b.w / 2, b.y + b.h / 2 + 1);
+    });
+    ctx.textBaseline = "alphabetic";
+    ctx.restore();
+  }
+
   function drawHUD(pal) {
     const s = state, p = s.p;
     if (s.mode === "title") return drawTitle();
 
     // score
     txt(s.score.toLocaleString(), 22, 48, 34, "#fff", "left", 7);
-    txt(`${Math.floor(s.dist)} m  •  ${s.coinsGot} coins`, 24, 72, 14, "#e8f1ff", "left", 4, "700");
+    txt(`${Math.floor(s.dist)} m`, 24, 72, 14, "#e8f1ff", "left", 4, "700");
+    drawShop();
     if (p.combo > 1 && s.t - p.lastLand < 3.5) {
       const w = clamp(1 - (s.t - p.lastLand) / 3.5, 0, 1);
       txt(`×${p.combo} COMBO`, 24, 100, 18, HC.yellow, "left", 5);
@@ -2422,6 +2548,7 @@ const SkiGame = (() => {
     if (s.paused) { ctx.fillStyle = "rgba(0,10,40,.45)"; ctx.fillRect(0, 0, W, H); txt("PAUSED", W / 2, H / 2, 48, "#fff", "center", 8); txt("press P", W / 2, H / 2 + 34, 18, "#fff", "center", 4); }
 
     if (s.over) drawGameOver();
+    if (s.confirm) drawConfirm();
   }
 
   function panel(x, y, w, h) {
@@ -2440,7 +2567,7 @@ const SkiGame = (() => {
     txt("CORK 7", W / 2, py + 122, 44, HC.blue, "center", 0);
     ctx.font = "italic 15px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
     ctx.fillText("A Hughgle Doodle  •  Winter Games", W / 2, py + 148);
-    const rows = [["HOLD SPACE", "Charge it up — let go to jump!"], ["← / →", "Backflip / Frontflip"], ["↓", "Spin — flip + spin = CORK!"], ["SHIFT", "Grab = float longer! Add ← → ↓ for new grabs"], ["Dodge", "rocks, snowmen, yetis & birds — 3 lives!"]];
+    const rows = [["HOLD SPACE", "Charge it up — let go to jump!"], ["← / →", "Backflip / Frontflip"], ["↓", "Spin — flip + spin = CORK!"], ["SHIFT", "Grab = float longer! Add ← → ↓ for new grabs"], ["1 / 2", "Shop: 40 coins = speed lvl, 51 = +1 life"]];
     rows.forEach(([k, v], i) => {
       ctx.font = "bold 14px Arial"; ctx.fillStyle = "#1a73e8"; ctx.textAlign = "right"; ctx.fillText(k, W / 2 - 14, py + 182 + i * 22);
       ctx.font = "14px Arial"; ctx.fillStyle = "#3c4043"; ctx.textAlign = "left"; ctx.fillText(v, W / 2 + 4, py + 182 + i * 22);
@@ -2467,7 +2594,7 @@ const SkiGame = (() => {
     ctx.font = "900 46px 'Arial Black', Arial"; ctx.fillStyle = "#202124"; ctx.fillText(s.score.toLocaleString(), W / 2, py + 140);
     if (s.newBest) { ctx.font = "bold 15px Arial"; ctx.fillStyle = HC.green; ctx.fillText("★ NEW BEST! ★", W / 2, py + 164); }
     ctx.font = "14px Arial"; ctx.fillStyle = "#5f6368";
-    ctx.fillText(`${Math.floor(s.dist)} m  •  ${s.coinsGot} coins  •  ${s.p.landedCount} tricks landed`, W / 2, py + 192);
+    ctx.fillText(`${Math.floor(s.dist)} m  •  ${s.coinsGot} coins  •  ${s.p.landedCount} tricks${s.bought ? `  •  ${s.bought} bought` : ""}`, W / 2, py + 192);
     if (s.bestTrick) { ctx.fillStyle = "#1a73e8"; ctx.font = "bold 14px Arial"; ctx.fillText(`Best trick: ${s.bestTrick}`, W / 2, py + 216); }
     ctx.fillStyle = HC.blue; rr(ctx, W / 2 - 120, py + 236, 240, 44, 22); ctx.fill();
     ctx.fillStyle = "#fff"; ctx.font = "bold 16px Arial"; ctx.textBaseline = "middle"; ctx.fillText("↻  RIDE AGAIN (SPACE)", W / 2, py + 259);
@@ -2524,6 +2651,15 @@ const SkiGame = (() => {
       const r = cv.getBoundingClientRect();
       for (const t of e.changedTouches || [e]) {
         const x = (t.clientX - r.left) / r.width;
+        const px = t.clientX - r.left, py = t.clientY - r.top;
+        if (state.confirm) {
+          const cb = (state.confirmBtns || []).find(b => px > b.x && px < b.x + b.w && py > b.y && py < b.y + b.h);
+          if (cb && cb.yes) { const w = state.confirm.what; state.confirm = null; buy(w); }
+          else if (cb) state.confirm = null;
+          return;
+        }
+        const hitBtn = state.mode === "play" && !state.over && (state.shopBtns || []).find(b => px > b.x && px < b.x + b.w && py > b.y && py < b.y + b.h);
+        if (hitBtn) { askBuy(hitBtn.what); continue; }
         if (state.mode === "title" || state.over) { if (!state.over || state.p.crashT > 1.9) startRun(); return; }
         if (!state.p.air) { startCharge(); touch.hold = true; }
         else if (x < 0.5) touch.left = true; else touch.right = true;
