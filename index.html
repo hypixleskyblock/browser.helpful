@@ -1050,7 +1050,7 @@ const SkiGame = (() => {
   // ------------------------------------------------------------ setup
   function reset(mode = "play") {
     state = {
-      mode, t: 0, dist: 0, score: 0, coinsGot: 0, wallet: 0, shopShown: false, shopBtns: [], bought: 0,
+      mode, t: 0, dist: 0, score: 0, coinsGot: 0, wallet: 0, buys: { speed: 0, life: 0 }, shopShown: false, shopBtns: [], bought: 0,
       terrain: newTerrain(),
       obstacles: [], coins: [], items: [], birds: [], rails: [], cliffs: [], flags: [], decor: [],
       particles: [], popups: [], trail: [],
@@ -1475,12 +1475,14 @@ const SkiGame = (() => {
     // little fanfare
     [523, 659, 784, 1047, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, i === 5 ? 0.5 : 0.14, "square", 0.06), i * 110));
   }
-  const PRICE = { speed: 60, life: 70 };
+  const BASE_PRICE = { speed: 60, life: 70 };
+  const PRICE_STEP = 8; // each buy makes that item cost 8 more (resets every run)
+  const price = what => BASE_PRICE[what] + PRICE_STEP * ((state && state.buys && state.buys[what]) || 0);
   const MAX_LIVES_CAP = 5;
   function canBuy(what) {
     const s = state;
     if (!s || s.mode !== "play" || s.over || s.p.crashed) return false;
-    if (s.wallet < PRICE[what]) return false;
+    if (s.wallet < price(what)) return false;
     if (what === "life" && s.lives >= MAX_LIVES_CAP) return false;
     return true;
   }
@@ -1497,19 +1499,21 @@ const SkiGame = (() => {
       if (s && s.mode === "play" && !s.over) {
         tone(160, 0.15, "square", 0.05);
         if (what === "life" && s.lives >= MAX_LIVES_CAP) popup("Max lives!", "#ffb4ab");
-        else popup(`Need ${PRICE[what] - s.wallet} more coins`, "#ffb4ab");
+        else popup(`Need ${price(what) - s.wallet} more coins`, "#ffb4ab");
       }
       return;
     }
-    s.wallet -= PRICE[what]; s.bought++;
+    const paid = price(what);
+    s.wallet -= paid; s.bought++;
+    s.buys = s.buys || { speed: 0, life: 0 }; s.buys[what]++;
     if (what === "speed") {
       s.speedLevel++;
-      popup(`⚡ SPEED LV ${s.speedLevel + 1}!`, "#7cf3ff", true, `-${PRICE.speed} coins`);
+      popup(`⚡ SPEED LV ${s.speedLevel + 1}!`, "#7cf3ff", true, `-${paid} coins • next costs ${price("speed")}`);
       s.p.s *= 1.15;
     } else {
       if (s.lives >= s.maxLives) s.maxLives = Math.min(MAX_LIVES_CAP, s.maxLives + 1);
       s.lives++; s.lifeFlash = 0;
-      popup("❤ +1 LIFE!", "#ff8a80", true, `-${PRICE.life} coins`);
+      popup("❤ +1 LIFE!", "#ff8a80", true, `-${paid} coins • next costs ${price("life")}`);
     }
     for (let i = 0; i < 50; i++) s.confetti.push(newConfetti(true));
     launchRocket(); launchRocket();
@@ -1637,6 +1641,11 @@ const SkiGame = (() => {
     if (s.speedLevel > 0) txt(`SPEED LV ${s.speedLevel + 1}`, 24, 160 + (p.combo > 1 ? 30 : 0), 12, "#7cf3ff", "left", 4, "900");
   }
 
+  function sparkBurst(x, y) {
+    for (let i = 0; i < 25; i++) state.particles.push({ x, y, vx: R(-250, 250), vy: R(-250, 80), life: 0.5, max: 0.5, size: R(1.5, 3), color: chance(0.5) ? "#ffd54a" : "#fff3a0", g: 600, spark: true });
+    noise(0.15, 0.2, 3500);
+  }
+
   function collide(dt) {
     const s = state, p = s.p;
     const safe = p.invuln > 0 || p.hughMode > 0;
@@ -1666,6 +1675,16 @@ const SkiGame = (() => {
         if (p.y < gy - o.h - 50) popup("Clean dodge!", "#bff3c4");
       }
     }
+    // rails: smack into the side = crash. You have to JUMP UP onto them.
+    if (!p.grind && !safe) for (const r of s.rails) {
+      if (p.x < r.x1 - 10 || p.x > r.x2 + 4) continue;
+      const rx = clamp(p.x, r.x1, r.x2);
+      const ry = r.y1 + (rx - r.x1) * (r.y2 - r.y1) / (r.x2 - r.x1);
+      if (ry > box.t && ry < box.b - 8) {
+        sparkBurst(rx, ry);
+        return crash(p.x < r.x1 + 8 ? "Ran into the rail!" : "Fell off the rail!");
+      }
+    }
     for (const b of s.birds) {
       if (!safe && Math.abs(b.x - bx) < 26 && Math.abs(b.y - by) < 34) { b.vx = 300; b.vy = -200; return crash("Hit a bird!"); }
     }
@@ -1673,7 +1692,7 @@ const SkiGame = (() => {
       if (c.got) continue;
       const cy = c.attach ? ground(c.x) + c.yOff : c.y;
       if (Math.abs(c.x - bx) < 26 && Math.abs(cy - by) < 40) {
-        c.got = true; c.gotT = 0; s.coinsGot++; s.wallet++; if (s.wallet === PRICE.speed && !s.shopShown) { s.shopShown = true; popup("SHOP OPEN!", HC.yellow, false, `press 1 = speed lvl (${PRICE.speed}) • 2 = life (${PRICE.life})`); } s.score += 20 * p.combo * (p.hughMode > 0 ? 2 : 1); sfx.coin();
+        c.got = true; c.gotT = 0; s.coinsGot++; s.wallet++; if (s.wallet === price("speed") && !s.shopShown) { s.shopShown = true; popup("SHOP OPEN!", HC.yellow, false, `press 1 = speed lvl (${price("speed")}) • 2 = life (${price("life")})`); } s.score += 20 * p.combo * (p.hughMode > 0 ? 2 : 1); sfx.coin();
       }
     }
     for (const it of s.items) {
@@ -1832,6 +1851,7 @@ const SkiGame = (() => {
     // "!" markers over danger ahead
     for (const o of s.obstacles) if (!o.hit && o.x > p.x + 40) dangerMark(o.x, ground(o.x) - o.h - 30, o.x - p.x);
     for (const b of s.birds) if (b.x > p.x + 40) dangerMark(b.x, b.y - 34, b.x - p.x);
+    for (const r of s.rails) if (r.x1 > p.x + 40 && !p.grind) { dangerMark(r.x1 + 4, r.y1 - 30, r.x1 - p.x); railHint(r); }
 
     drawRainbow();
     if (p.hughMode > 0 && !p.crashed) {
@@ -2049,6 +2069,17 @@ const SkiGame = (() => {
     ctx.lineCap = "round";
   }
 
+  function railHint(r) {
+    // little "JUMP!" arrow before each rail
+    const x = r.x1 - 70, y = ground(x) - 60 + Math.sin(state.t * 6) * 4;
+    ctx.save(); ctx.translate(x, y);
+    ctx.font = "900 13px Arial"; ctx.textAlign = "center"; ctx.lineWidth = 4; ctx.strokeStyle = "#1a2350"; ctx.lineJoin = "round";
+    ctx.strokeText("JUMP ON!", 0, 0); ctx.fillStyle = HC.yellow; ctx.fillText("JUMP ON!", 0, 0);
+    ctx.fillStyle = HC.yellow; ctx.beginPath(); ctx.moveTo(-8, 6); ctx.lineTo(8, 6); ctx.lineTo(0, 16); ctx.closePath();
+    ctx.save(); ctx.rotate(Math.PI); ctx.translate(0, -26); ctx.fill(); ctx.restore();
+    ctx.restore();
+  }
+
   function dangerMark(x, y, dist) {
     if (dist > 1400) return;
     const a = clamp(1.3 - dist / 1200, 0.35, 1);
@@ -2066,6 +2097,7 @@ const SkiGame = (() => {
     const z = scale * cam.zoom, right = cam.x + cam.vw;
     const names = { rock: "ROCK", snowman: "SNOWMAN", log: "LOG", yeti: "YETI!", cone: "CONE", penguin: "PENGUIN" };
     const list = s.obstacles.filter(o => !o.hit && o.x > right - 20 && o.x < right + 900).map(o => ({ x: o.x, y: ground(o.x) - o.h / 2, n: names[o.type] }))
+      .concat(s.rails.filter(r => r.x1 > right - 20 && r.x1 < right + 900).map(r => ({ x: r.x1, y: r.y1, n: "RAIL — JUMP ON" })))
       .concat(s.birds.filter(b => b.x > right - 20 && b.x < right + 900).map(b => ({ x: b.x, y: b.y, n: "BIRD" })));
     list.slice(0, 3).forEach(o => {
       const sy = clamp((o.y - cam.y) * z, 70, H - 60);
@@ -2438,14 +2470,14 @@ const SkiGame = (() => {
     coinIcon(bx + 18, by + 17, 11);
     txt(`${s.wallet}`, bx + 36, by + 24, 18, "#ffe082", "left", 4, "900");
     // progress toward next thing
-    const goal = s.wallet < PRICE.speed ? PRICE.speed : PRICE.life;
+    const goal = Math.min(price("speed"), price("life")) > s.wallet ? Math.min(price("speed"), price("life")) : Math.max(price("speed"), price("life"));
     const pw = 96, px = bx + 88, py = by + 13;
     ctx.fillStyle = "rgba(255,255,255,.25)"; rr(ctx, px, py, pw, 8, 4); ctx.fill();
     ctx.fillStyle = s.wallet >= goal ? HC.green : HC.yellow; rr(ctx, px, py, Math.max(6, pw * Math.min(1, s.wallet / goal)), 8, 4); ctx.fill();
     // buttons
     const btns = [
-      { what: "speed", label: "⚡ SPEED LV", price: PRICE.speed, key: "1", col: "#00b8d4" },
-      { what: "life", label: "❤ +1 LIFE", price: PRICE.life, key: "2", col: "#e53935" },
+      { what: "speed", label: "⚡ SPEED LV", price: price("speed"), key: "1", col: "#00b8d4" },
+      { what: "life", label: "❤ +1 LIFE", price: price("life"), key: "2", col: "#e53935" },
     ];
     s.shopBtns = [];
     btns.forEach((b, i) => {
@@ -2483,7 +2515,7 @@ const SkiGame = (() => {
     ctx.fillText(isSpeed ? `You'll go faster (LV ${s.speedLevel + 1} → ${s.speedLevel + 2})` : `${s.lives} → ${s.lives + 1} lives`, W / 2, y + 68);
     coinIcon(W / 2 - 46, y + 94, 10);
     ctx.font = "900 16px Arial"; ctx.fillStyle = "#202124"; ctx.textAlign = "left";
-    ctx.fillText(`${PRICE[c.what]}  (you have ${s.wallet})`, W / 2 - 30, y + 100);
+    ctx.fillText(`${price(c.what)}  (you have ${s.wallet})`, W / 2 - 30, y + 100);
     const bw = (w - 60) / 2, by = y + 124;
     s.confirmBtns = [
       { x: x + 20, y: by, w: bw, h: 44, yes: true },
@@ -2691,7 +2723,7 @@ const SkiGame = (() => {
   }
 
   // exposed for the home-page doodle
-  return { init, open, close, drawSkier: (c, o) => drawSkier(c, o), _state: () => state, _keys: () => keys };
+  return { init, open, close, drawSkier: (c, o) => drawSkier(c, o), _state: () => state, _keys: () => keys, _ground: x => ground(x) };
 })();
 </script>
 <script>
