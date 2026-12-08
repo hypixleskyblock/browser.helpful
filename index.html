@@ -1061,7 +1061,7 @@ const SkiGame = (() => {
         flipIn: 0, spinIn: 0, grabT: 0, airT: 0, crouch: 0, grab: 0, crashed: false, crashT: 0,
         tumble: 0, tumbleV: 0, skis: null, lastLand: -9, combo: 1, landedCount: 0, scarf: [],
       },
-      over: false, lives: 3, maxLives: 3, lifeFlash: 0, shake: 0, flash: 0, slowmo: 1, bestTrick: "", bestTrickPts: 0,
+      over: false, speedLevel: 0, spelled: 0, celebrate: 0, rockets: [], sparks: [], confetti: [], rainbow: [], lives: 3, maxLives: 3, lifeFlash: 0, shake: 0, flash: 0, slowmo: 1, bestTrick: "", bestTrickPts: 0,
     };
     state.terrain.pts = [0]; state.terrain.lastX = 0; state.terrain.lastY = 0; state.terrain.x0 = 0;
     ensureTerrain(3000);
@@ -1163,8 +1163,8 @@ const SkiGame = (() => {
     s.shake = Math.max(0, s.shake - dt * 30);
     s.flash = Math.max(0, s.flash - dt * 3);
 
-    const minSpeed = s.mode === "title" ? 320 : 280 + Math.min(140, s.dist / 120);
-    const maxSpeed = 640;
+    const minSpeed = s.mode === "title" ? 320 : 280 + Math.min(140, s.dist / 120) + s.speedLevel * 18;
+    const maxSpeed = 640 + s.speedLevel * 25 + (p.hughMode > 0 ? 60 : 0);
 
     if (p.crashed) {
       p.crashT += dt;
@@ -1294,6 +1294,7 @@ const SkiGame = (() => {
     // entities
     if (p.invuln > 0) p.invuln -= dt;
     s.lifeFlash = Math.max(0, s.lifeFlash - dt);
+    updateCelebration(dt);
     if (!p.crashed && s.mode === "play") collide(dt);
     for (const b of s.birds) { b.x += b.vx * dt; b.flap += dt * 12; }
     for (const c of s.coins) c.spin += dt * 4;
@@ -1376,7 +1377,7 @@ const SkiGame = (() => {
       if (s.t - p.lastLand < 3.5) p.combo = Math.min(10, p.combo + 1); else p.combo = 1;
       p.lastLand = s.t;
       const perfect = !onRail && d < 0.16;
-      let total = pts * p.combo;
+      let total = pts * p.combo * (p.hughMode > 0 ? 2 : 1);
       if (perfect) total = Math.round(total * 1.5);
       s.score += total;
       p.landedCount++;
@@ -1442,9 +1443,148 @@ const SkiGame = (() => {
     if (s.newBest) { best = s.score; try { localStorage.setItem("hughgleCork7Best", best); } catch (e) {} }
   }
 
+  // ================= HUGHGLE SPELLED CELEBRATION =================
+  function celebrate() {
+    const s = state, p = s.p;
+    s.spelled++; s.speedLevel++;
+    const bonus = 5000 * s.spelled;
+    s.score += bonus;
+    s.letters = LETTERS.map(() => false);
+    s.celebrate = 4.5; s.flash = 1; s.shake = 8;
+    p.hughMode = 6;
+    if (s.lives < s.maxLives) { s.lives++; s.lifeFlash = 0; popup("+1 LIFE ❤", "#ff8a80"); }
+    popup("HUGHGLE SPELLED!", HC.yellow, true, `+${bonus.toLocaleString()}`);
+    popup(`HUGH MODE! • SPEED LV ${s.speedLevel + 1}`, "#fff", false, "smash through anything for 6 seconds");
+    // first big volley of fireworks
+    for (let i = 0; i < 6; i++) setTimeout(() => launchRocket(), i * 120);
+    for (let i = 0; i < 160; i++) s.confetti.push(newConfetti(true));
+    // little fanfare
+    [523, 659, 784, 1047, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, i === 5 ? 0.5 : 0.14, "square", 0.06), i * 110));
+  }
+  function launchRocket() {
+    const s = state; if (!s) return;
+    s.rockets.push({ x: R(W * 0.15, W * 0.85), y: H + 10, vx: R(-40, 40), vy: -R(H * 0.95, H * 1.25), fuse: R(0.7, 1.1),
+      color: [HC.blue, HC.red, HC.yellow, HC.green, "#ff6bd6", "#7cf3ff"][RI(0, 5)], kind: RI(0, 3) });
+    noise(0.3, 0.06, 2500);
+  }
+  function explode(r) {
+    const s = state, n = r.kind === 3 ? 90 : 60;
+    const cols = r.kind === 2 ? [HC.blue, HC.red, HC.yellow, HC.green] : [r.color, "#ffffff"];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + R(-0.05, 0.05);
+      let sp = R(120, 260);
+      if (r.kind === 1) sp = 220 * (0.6 + 0.4 * Math.abs(Math.sin(a * 2.5))); // flower
+      if (r.kind === 3) sp = i % 2 ? 260 : 130;                               // double ring
+      s.sparks.push({ x: r.x, y: r.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: R(1.1, 1.7), max: 1.7, color: cols[i % cols.length], crackle: Math.random() < 0.3 });
+    }
+    // H shaped burst sometimes!
+    if (r.kind === 0) {
+      const pts = [];
+      for (let k = -2; k <= 2; k++) { pts.push([-1, k / 2], [1, k / 2]); }
+      pts.push([-0.5, 0], [0, 0], [0.5, 0]);
+      pts.forEach(([hx, hy]) => s.sparks.push({ x: r.x, y: r.y, vx: hx * 120, vy: hy * 120, life: 1.4, max: 1.4, color: "#fff7c2", crackle: false, big: true }));
+    }
+    s.shake = Math.max(s.shake, 2);
+    noise(0.5, 0.18, 700); tone(90, 0.3, "sine", 0.12, -40);
+  }
+  function newConfetti(top) {
+    return { x: R(0, W), y: top ? R(-H, 0) : -10, vx: R(-40, 40), vy: R(60, 160), r: R(0, TAU), vr: R(-8, 8), w: R(5, 10), h: R(3, 6), color: [HC.blue, HC.red, HC.yellow, HC.green, "#ffffff"][RI(0, 4)], life: 5 };
+  }
+  function updateCelebration(dt) {
+    const s = state, p = s.p;
+    if (s.celebrate > 0) {
+      s.celebrate -= dt;
+      if (Math.random() < dt * 3.5) launchRocket();
+    }
+    if (p.hughMode > 0) {
+      p.hughMode -= dt;
+      if (p.hughMode <= 0) popup("Hugh Mode over", "#dff3ff");
+    }
+    for (const r of s.rockets) {
+      r.vy += 500 * dt; r.x += r.vx * dt; r.y += r.vy * dt; r.fuse -= dt;
+      if (Math.random() < 0.8) s.sparks.push({ x: r.x, y: r.y, vx: R(-20, 20), vy: R(20, 60), life: 0.4, max: 0.4, color: "#ffd27a", trail: true });
+      if (r.fuse <= 0 || r.vy > 0) { r.dead = true; explode(r); }
+    }
+    s.rockets = s.rockets.filter(r => !r.dead);
+    for (const k of s.sparks) { k.vy += 140 * dt; k.vx *= 1 - dt * 1.2; k.vy *= 1 - dt * 1.2; k.x += k.vx * dt; k.y += k.vy * dt; k.life -= dt; }
+    s.sparks = s.sparks.filter(k => k.life > 0);
+    if (s.sparks.length > 1500) s.sparks.splice(0, s.sparks.length - 1500);
+    for (const c of s.confetti) { c.x += (c.vx + Math.sin(c.r) * 30) * dt; c.y += c.vy * dt; c.r += c.vr * dt; c.life -= dt; }
+    s.confetti = s.confetti.filter(c => c.life > 0 && c.y < H + 20);
+    // rainbow trail
+    if (p.hughMode > 0 && !p.crashed) { s.rainbow.push({ x: p.x, y: p.y - 30 }); if (s.rainbow.length > 40) s.rainbow.shift(); }
+    else if (s.rainbow.length) s.rainbow.shift();
+  }
+  function drawRainbow() {
+    const s = state; if (s.rainbow.length < 3) return;
+    const cols = ["#ea4335", "#ff9800", "#fbbc05", "#34a853", "#4285f4", "#9c27b0"];
+    cols.forEach((c, i) => {
+      ctx.strokeStyle = c; ctx.lineWidth = 5; ctx.globalAlpha = 0.85; ctx.lineCap = "round";
+      ctx.beginPath();
+      s.rainbow.forEach((q, j) => { const off = (i - 2.5) * 5; const yy = q.y + off + Math.sin(s.t * 10 + j * 0.4) * 2; j ? ctx.lineTo(q.x, yy) : ctx.moveTo(q.x, yy); });
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+  }
+  function drawCelebration() {
+    const s = state;
+    // fireworks (glowy)
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    for (const r of s.rockets) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(r.x, r.y, 3, 0, TAU); ctx.fill(); }
+    for (const k of s.sparks) {
+      let a = clamp(k.life / k.max, 0, 1);
+      if (k.crackle && k.life < 0.6) a *= Math.random() > 0.5 ? 1 : 0.1;
+      ctx.globalAlpha = a; ctx.fillStyle = k.color;
+      const sz = k.big ? 4 : k.trail ? 1.6 : 2.6;
+      ctx.beginPath(); ctx.arc(k.x, k.y, sz, 0, TAU); ctx.fill();
+      if (!k.trail) { ctx.globalAlpha = a * 0.25; ctx.beginPath(); ctx.arc(k.x, k.y, sz * 3, 0, TAU); ctx.fill(); }
+    }
+    ctx.restore(); ctx.globalAlpha = 1;
+    // confetti
+    for (const c of s.confetti) {
+      ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.r); ctx.scale(1, Math.cos(c.r * 1.7));
+      ctx.fillStyle = c.color; ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h); ctx.restore();
+    }
+    // giant bouncing HUGHGLE banner
+    if (s.celebrate > 0) {
+      const t = 4.5 - s.celebrate;
+      const a = clamp(Math.min(t * 3, s.celebrate * 1.5), 0, 1);
+      ctx.save(); ctx.globalAlpha = a;
+      const size = Math.min(110, W / 7);
+      ctx.font = `900 ${size}px "Arial Black", Arial`; ctx.textBaseline = "middle";
+      const word = "HUGHGLE!", cols = [...LETTER_COLORS, "#ffffff"];
+      let tot = 0; const ws = [...word].map(ch => { const w = ctx.measureText(ch).width; tot += w; return w; });
+      let x = W / 2 - tot / 2;
+      [...word].forEach((ch, i) => {
+        const pop = clamp((t - i * 0.08) * 4, 0, 1);
+        const bounce = Math.abs(Math.sin(t * 5 + i * 0.6)) * 18;
+        const y = H * 0.42 - bounce;
+        ctx.save(); ctx.translate(x + ws[i] / 2, y); ctx.scale(pop, pop); ctx.rotate(Math.sin(t * 4 + i) * 0.12);
+        ctx.lineJoin = "round"; ctx.lineWidth = size * 0.14; ctx.strokeStyle = "#fff"; ctx.strokeText(ch, -ws[i] / 2, 0);
+        ctx.lineWidth = size * 0.06; ctx.strokeStyle = "rgba(10,20,60,.6)"; ctx.strokeText(ch, -ws[i] / 2, 0);
+        ctx.fillStyle = cols[i]; ctx.fillText(ch, -ws[i] / 2, 0);
+        ctx.restore();
+        x += ws[i];
+      });
+      ctx.restore(); ctx.textBaseline = "alphabetic";
+    }
+    // Hugh Mode timer bar
+    const p = s.p;
+    if (p.hughMode > 0) {
+      const w = 220, x = W / 2 - w / 2, y = 62;
+      ctx.fillStyle = "rgba(10,20,60,.5)"; rr(ctx, x - 4, y - 4, w + 8, 18, 9); ctx.fill();
+      const g = ctx.createLinearGradient(x, 0, x + w, 0);
+      ["#ea4335", "#ff9800", "#fbbc05", "#34a853", "#4285f4", "#9c27b0"].forEach((c, i) => g.addColorStop(i / 5, c));
+      ctx.fillStyle = g; rr(ctx, x, y, Math.max(4, w * p.hughMode / 6), 10, 5); ctx.fill();
+      txt("HUGH MODE", W / 2, y + 30, 13, "#fff", "center", 4, "900");
+    }
+    // speed level badge
+    if (s.speedLevel > 0) txt(`SPEED LV ${s.speedLevel + 1}`, 24, 160 + (p.combo > 1 ? 30 : 0), 12, "#7cf3ff", "left", 4, "900");
+  }
+
   function collide(dt) {
     const s = state, p = s.p;
-    const safe = p.invuln > 0;
+    const safe = p.invuln > 0 || p.hughMode > 0;
     const bx = p.x + Math.sin(p.rot) * 30, by = p.y - Math.cos(p.rot) * 30;
     const box = { l: bx - 13, r: bx + 13, t: by - 28, b: by + 26 };
     for (const o of s.obstacles) {
@@ -1452,6 +1592,13 @@ const SkiGame = (() => {
       const gy = ground(o.x);
       const ob = { l: o.x - o.w / 2 + 4, r: o.x + o.w / 2 - 4, t: gy - o.h + 4, b: gy };
       if (box.r > ob.l && box.l < ob.r && box.b > ob.t && box.t < ob.b) {
+        if (p.hughMode > 0) {
+          o.hit = true; o.smashed = true;
+          puff(o.x, gy - o.h / 2, 30, ["#fff", HC.yellow, HC.red, HC.blue][RI(0, 3)], 320, 0.9);
+          s.score += 250 * p.combo; popup("SMASH! +" + (250 * p.combo), HC.yellow); s.shake = 6;
+          noise(0.3, 0.25, 500);
+          continue;
+        }
         if (safe) continue;
         o.hit = true;
         if (o.type === "snowman") { puff(o.x, gy - 30, 30, "#fff", 260, 1); }
@@ -1471,7 +1618,7 @@ const SkiGame = (() => {
       if (c.got) continue;
       const cy = c.attach ? ground(c.x) + c.yOff : c.y;
       if (Math.abs(c.x - bx) < 26 && Math.abs(cy - by) < 40) {
-        c.got = true; c.gotT = 0; s.coinsGot++; s.score += 20 * p.combo; sfx.coin();
+        c.got = true; c.gotT = 0; s.coinsGot++; s.score += 20 * p.combo * (p.hughMode > 0 ? 2 : 1); sfx.coin();
       }
     }
     for (const it of s.items) {
@@ -1480,10 +1627,7 @@ const SkiGame = (() => {
         it.letter = Math.max(0, s.letters.indexOf(false));
         it.got = true; s.letters[it.letter] = true; sfx.letter();
         popup(`Letter ${LETTERS[it.letter]}!`, LETTER_COLORS[it.letter]);
-        if (s.letters.every(Boolean)) {
-          s.score += 5000; popup("HUGHGLE SPELLED!", HC.yellow, true, "+5,000"); s.flash = 1;
-          s.letters = LETTERS.map(() => false);
-        }
+        if (s.letters.every(Boolean)) celebrate();
       }
     }
   }
@@ -1634,6 +1778,13 @@ const SkiGame = (() => {
     for (const o of s.obstacles) if (!o.hit && o.x > p.x + 40) dangerMark(o.x, ground(o.x) - o.h - 30, o.x - p.x);
     for (const b of s.birds) if (b.x > p.x + 40) dangerMark(b.x, b.y - 34, b.x - p.x);
 
+    drawRainbow();
+    if (p.hughMode > 0 && !p.crashed) {
+      const gx = p.x + Math.sin(p.rot) * 35, gyy = p.y - Math.cos(p.rot) * 35;
+      const gl = ctx.createRadialGradient(gx, gyy, 5, gx, gyy, 75);
+      gl.addColorStop(0, `rgba(255,236,140,${0.55 + 0.2 * Math.sin(s.t * 12)})`); gl.addColorStop(1, "rgba(255,236,140,0)");
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(gx, gyy, 75, 0, TAU); ctx.fill();
+    }
     // shadow
     const gy = ground(p.x), hgt = gy - p.y;
     if (!p.crashed) {
@@ -1699,6 +1850,7 @@ const SkiGame = (() => {
     if (s.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${s.flash * 0.35})`; ctx.fillRect(0, 0, Wl, Hl); }
 
     edgeWarnings();
+    drawCelebration();
     drawHUD(pal);
   }
 
@@ -1875,6 +2027,7 @@ const SkiGame = (() => {
   function drawObstacle(o) {
     const gy = ground(o.x);
     ctx.save(); ctx.translate(o.x, gy + 2);
+    if (o.smashed) { ctx.restore(); return; }
     if (o.hit && o.type !== "snowman") ctx.globalAlpha = 0.85;
     const t = state.t;
     if (!o.hit) {
