@@ -1084,7 +1084,11 @@ const SkiGame = (() => {
   };
   function onKey(e, down) {
     if (!running) return;
-    const k = e.key === " " ? " " : e.key;
+    // use the PHYSICAL key so Shift+A and A count as the same key (stops stuck keys)
+    const CODE = { Space: " ", KeyW: "w", KeyA: "a", KeyS: "s", KeyD: "d", KeyG: "g", KeyP: "p", KeyM: "m", KeyY: "y", KeyN: "n",
+      ShiftLeft: "Shift", ShiftRight: "Shift", Digit1: "1", Numpad1: "1", Digit2: "2", Numpad2: "2", NumpadEnter: "Enter" };
+    const k = CODE[e.code] || (e.key === " " ? " " : e.key.length === 1 ? e.key.toLowerCase() : e.key);
+    if (e.repeat && down) { if ([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k)) e.preventDefault(); return; }
     if ([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k)) e.preventDefault();
     if (state && state.confirm) {
       if (down && (k === "y" || k === "Y" || k === "Enter")) { const w = state.confirm.what; state.confirm = null; buy(w); }
@@ -1343,7 +1347,14 @@ const SkiGame = (() => {
     const p = state.p;
     const th = slopeAngle(p.x);
     const d = Math.abs(angDiff(p.rot, th));
-    if (d > 0.95 || !spinOk(p)) return crash(d > 0.95 ? "Bad landing!" : "Landed sideways!");
+    if (d > 0.95 || !spinOk(p)) {
+      if (p.hughMode > 0) {
+        // Hugh Mode: snap you upright instead of crashing
+        p.rot = th; p.spin = Math.round(p.spin / Math.PI) * Math.PI; p.flipIn = 0; p.spinIn = 0;
+        popup("SAVED BY HUGH MODE!", "#ffe082");
+        puff(p.x, p.y, 24, HC.yellow, 220);
+      } else return crash(d > 0.95 ? "Bad landing!" : "Landed sideways!");
+    }
     const along = p.vx * Math.cos(th) + p.vy * Math.sin(th);
     p.s = Math.max(along, 200);
     p.air = false;
@@ -1513,6 +1524,7 @@ const SkiGame = (() => {
     } else {
       if (s.lives >= s.maxLives) s.maxLives = Math.min(MAX_LIVES_CAP, s.maxLives + 1);
       s.lives++; s.lifeFlash = 0;
+      s.p.invuln = Math.max(s.p.invuln || 0, 1.3);
       popup("❤ +1 LIFE!", "#ff8a80", true, `-${paid} coins • next costs ${price("life")}`);
     }
     for (let i = 0; i < 50; i++) s.confetti.push(newConfetti(true));
@@ -2691,7 +2703,9 @@ const SkiGame = (() => {
     window.addEventListener("keydown", e => onKey(e, true));
     window.addEventListener("keyup", e => onKey(e, false));
     window.addEventListener("resize", resize);
-    window.addEventListener("blur", () => { keys = {}; });
+    const clearInput = () => { keys = {}; touch.left = touch.right = false; touch.hold = false; };
+    window.addEventListener("blur", clearInput);
+    document.addEventListener("visibilitychange", clearInput);
     const cv = document.getElementById("skiCanvas");
     const tstart = e => {
       if (!running) return;
@@ -2716,8 +2730,9 @@ const SkiGame = (() => {
     const tend = e => { touch.left = touch.right = false; if (touch.hold && running && state.mode === "play") releaseCharge(); touch.hold = false; };
     cv.addEventListener("touchstart", tstart, { passive: false });
     cv.addEventListener("touchend", tend);
+    cv.addEventListener("touchcancel", tend);
     cv.addEventListener("mousedown", tstart);
-    cv.addEventListener("mouseup", tend);
+    window.addEventListener("mouseup", e => { if (running) tend(e); });
     document.getElementById("skiClose").onclick = close;
     document.getElementById("skiMute").onclick = e => { muted = !muted; e.currentTarget.textContent = muted ? "🔇" : "🔊"; };
   }
