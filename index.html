@@ -203,11 +203,21 @@
   }
 
   /* ---- doodle + ski game ---- */
-  .doodle-wrap { position: relative; margin-bottom: 26px; cursor: pointer; max-width: 94vw; }
-  #doodle { display: block; max-width: 94vw; height: auto !important; border-radius: 22px; transition: transform .2s; }
-  .doodle-wrap:hover #doodle { transform: scale(1.02); }
-  .doodle-tip { position: absolute; left: 50%; bottom: -24px; transform: translateX(-50%); font-size: 13px; color: #5f6368; white-space: nowrap; opacity: 0; transition: opacity .2s; }
-  .doodle-wrap:hover .doodle-tip { opacity: 1; }
+  .seasons {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    width: 584px; max-width: 94vw; margin-bottom: 26px; padding: 10px;
+    border: 1px solid #dadce0; border-radius: 20px; background: #fff;
+    box-shadow: 0 1px 6px rgba(32,33,36,.12);
+  }
+  .season { cursor: pointer; border-radius: 14px; padding: 6px 6px 6px; transition: transform .15s, background .15s; }
+  .season:hover { transform: translateY(-2px); background: #f8f9fa; }
+  .season-label { font-size: 13px; font-weight: bold; letter-spacing: .5px; text-transform: uppercase; margin: 0 0 5px 4px; }
+  .season-label span { font-weight: normal; text-transform: none; letter-spacing: 0; color: #5f6368; font-size: 12px; }
+  .winter .season-label { color: #1a73e8; } .spring .season-label { color: #d81b60; }
+  .summer .season-label { color: #f29900; } .fall .season-label { color: #c5221f; }
+  .season canvas { display: block; width: 100%; aspect-ratio: 540 / 210; border-radius: 12px; }
+  .season.soon canvas { filter: saturate(.95); }
+  @media (max-width: 520px) { .season-label span { display: none; } }
   #skiOverlay { position: fixed; inset: 0; z-index: 100; display: none; background: #0b1236; }
   #skiOverlay.show { display: block; }
   #skiCanvas { width: 100%; height: 100%; display: block; touch-action: none; }
@@ -228,9 +238,23 @@
 
 <!-- HOME -->
 <main id="home">
-  <div class="doodle-wrap" title="Play the Hughgle Doodle: Cork 7">
-    <canvas id="doodle" style="width:540px;height:210px"></canvas>
-    <div class="doodle-tip">Hughgle Doodle: Cork 7 — click to play!</div>
+  <div class="seasons" aria-label="Hughgle Doodles: four seasons">
+    <div class="season winter" title="Play the Hughgle Doodle: Cork 7" onclick="SkiGame.open()">
+      <div class="season-label">❄ Winter <span>• Ski: Cork 7 • PLAY</span></div>
+      <canvas id="doodle"></canvas>
+    </div>
+    <div class="season spring soon" onclick="toast('🌸 Spring football doodle is coming soon!')">
+      <div class="season-label">🌸 Spring <span>• Football</span></div>
+      <canvas id="doodleSpring"></canvas>
+    </div>
+    <div class="season summer soon" onclick="toast('☀ Summer driving doodle is coming soon!')">
+      <div class="season-label">☀ Summer <span>• Driving</span></div>
+      <canvas id="doodleSummer"></canvas>
+    </div>
+    <div class="season fall soon" onclick="toast('🍂 Fall hockey doodle is coming soon!')">
+      <div class="season-label">🍂 Fall <span>• Hockey</span></div>
+      <canvas id="doodleFall"></canvas>
+    </div>
   </div>
 
   <div class="search-wrap">
@@ -889,6 +913,13 @@ const SkiGame = (() => {
   let state, keys = {}, touch = { left: false, right: false, any: false };
   let best = 0;
   try { best = +localStorage.getItem("hughgleCork7Best") || 0; } catch (e) {}
+  let gear = "ski";
+  try { gear = localStorage.getItem("hughgleGear") === "board" ? "board" : "ski"; } catch (e) {}
+  function setGear(g) {
+    gear = g;
+    try { localStorage.setItem("hughgleGear", g); } catch (e) {}
+    tone(g === "board" ? 520 : 660, 0.1, "triangle", 0.07);
+  }
   let muted = false, audio = null;
 
   // ------------------------------------------------------------ audio
@@ -1085,7 +1116,7 @@ const SkiGame = (() => {
   function onKey(e, down) {
     if (!running) return;
     // use the PHYSICAL key so Shift+A and A count as the same key (stops stuck keys)
-    const CODE = { Space: " ", KeyW: "w", KeyA: "a", KeyS: "s", KeyD: "d", KeyG: "g", KeyP: "p", KeyM: "m", KeyY: "y", KeyN: "n",
+    const CODE = { Space: " ", KeyB: "b", KeyW: "w", KeyA: "a", KeyS: "s", KeyD: "d", KeyG: "g", KeyP: "p", KeyM: "m", KeyY: "y", KeyN: "n",
       ShiftLeft: "Shift", ShiftRight: "Shift", Digit1: "1", Numpad1: "1", Digit2: "2", Numpad2: "2", NumpadEnter: "Enter" };
     const k = CODE[e.code] || (e.key === " " ? " " : e.key.length === 1 ? e.key.toLowerCase() : e.key);
     if (e.repeat && down) { if ([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k)) e.preventDefault(); return; }
@@ -1106,6 +1137,7 @@ const SkiGame = (() => {
   }
   function press(k) {
     if (state.mode === "title" || state.over) {
+      if (k === "b" || ((k === "ArrowLeft" || k === "ArrowRight") && state.mode === "title")) { setGear(gear === "ski" ? "board" : "ski"); return; }
       if (k === " " || k === "Enter" || k === "ArrowUp") startRun();
       return;
     }
@@ -1383,7 +1415,9 @@ const SkiGame = (() => {
       if (spinDeg >= 180) { names.push(spinDeg + ""); pts += halfSpins * 180; }
     }
     if (grab) {
-      const GN = { hugh: "Hugh Grab", tail: "Tail Grab", nose: "Nose Grab", mute: "Mute Grab" };
+      const GN = gear === "board"
+        ? { hugh: "Indy Grab", tail: "Tail Grab", nose: "Nose Grab", mute: "Melon Grab" }
+        : { hugh: "Hugh Grab", tail: "Tail Grab", nose: "Nose Grab", mute: "Mute Grab" };
       const used = Object.keys(p.grabsUsed || {}).filter(k => p.grabsUsed[k] > 0.15);
       used.forEach(k => names.push(GN[k]));
       pts += Math.round(p.grabT * 700);
@@ -1434,7 +1468,7 @@ const SkiGame = (() => {
     p.tumble = p.rot; p.tumbleV = R(-14, 14) || 9;
     if (!p.vx) { p.vx = p.s * Math.cos(slopeAngle(p.x)); p.vy = -200; }
     p.vx *= 0.7; p.vy = Math.min(p.vy, 0) - 280;
-    p.skis = [0, 1].map(i => ({ x: p.x + (i ? 8 : -8), y: p.y - 4, vx: p.vx * R(0.6, 1.2), vy: -R(250, 520), r: p.rot, vr: R(-18, 18) }));
+    p.skis = (gear === "board" ? [0] : [0, 1]).map(i => ({ x: p.x + (i ? 8 : -8), y: p.y - 4, vx: p.vx * R(0.6, 1.2), vy: -R(250, 520), r: p.rot, vr: R(-18, 18) }));
     puff(p.x, p.y, 40, "#ffffff", 320, 1);
     s.shake = 12; s.crashMsg = msg;
     if (s.mode === "play") {
@@ -1881,15 +1915,15 @@ const SkiGame = (() => {
 
     // player
     if (p.crashed) {
-      for (const sk of p.skis) { ctx.save(); ctx.translate(sk.x, sk.y); ctx.rotate(sk.r); drawSki(0, 0, 1); ctx.restore(); }
+      for (const sk of p.skis) { ctx.save(); ctx.translate(sk.x, sk.y); ctx.rotate(sk.r); if (gear === "board") drawBoard(ctx, 0); else drawSki(0, 0, 1); ctx.restore(); }
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.tumble); ctx.translate(0, 30);
-      drawSkier(ctx, { crouch: 0.7, grab: 0, spinCos: 1, t: s.t, speed: 0, noSkis: true, flail: true });
+      (gear === "board" ? drawBoarder : drawSkier)(ctx, { crouch: 0.7, grab: 0, spinCos: 1, t: s.t, speed: 0, noSkis: true, flail: true });
       ctx.restore();
     } else if (!(p.invuln > 0 && Math.floor(s.t * 12) % 2 === 0)) {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rot);
-      drawSkier(ctx, { crouch: p.crouch, grab: p.grab, grabType: p.grabType, spinCos: Math.cos(p.spin), t: s.t, speed: p.s, air: p.air, rot: p.rot, grind: !!p.grind });
+      (gear === "board" ? drawBoarder : drawSkier)(ctx, { crouch: p.crouch, grab: p.grab, grabType: p.grabType, spinCos: Math.cos(p.spin), t: s.t, speed: p.s, air: p.air, rot: p.rot, grind: !!p.grind });
       ctx.restore();
     }
 
@@ -2411,6 +2445,125 @@ const SkiGame = (() => {
 
     c.restore();
   }
+  // Hughgle snowboard: one wide board, upturned at both ends, Hughgle graphics
+  function drawBoard(c, tweak) {
+    c.save(); c.rotate(tweak || 0);
+    c.lineJoin = "round";
+    // base
+    c.fillStyle = "#16203a";
+    c.beginPath();
+    c.moveTo(-36, 1); c.quadraticCurveTo(-46, 1, -45, -7); c.quadraticCurveTo(-42, -2, -34, -2);
+    c.lineTo(34, -2); c.quadraticCurveTo(42, -2, 45, -7); c.quadraticCurveTo(46, 1, 36, 1);
+    c.lineTo(36, 5); c.lineTo(-36, 5); c.closePath(); c.fill();
+    // top sheet with Hughgle stripes
+    const segs = [HC.blue, HC.red, HC.yellow, HC.green];
+    for (let i = 0; i < 4; i++) { c.fillStyle = segs[i]; c.fillRect(-34 + i * 17, -2, 17, 3.2); }
+    c.fillStyle = "#fff"; c.beginPath(); c.arc(0, 0.3, 2.6, 0, TAU); c.fill();
+    c.fillStyle = HC.blue; c.font = "bold 4px Arial"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("H", 0, 0.5);
+    // edge shine
+    c.strokeStyle = "rgba(255,255,255,.55)"; c.lineWidth = 1; c.beginPath(); c.moveTo(-33, 4.5); c.lineTo(33, 4.5); c.stroke();
+    // bindings
+    c.fillStyle = "#2a2f3a"; rr(c, -18, -6, 11, 5, 2); c.fill(); rr(c, 7, -6, 11, 5, 2); c.fill();
+    c.fillStyle = HC.yellow; c.fillRect(-17, -6, 9, 1.4); c.fillRect(8, -6, 9, 1.4);
+    c.restore();
+  }
+
+  function drawBoarder(c, o) {
+    const cr = Math.min(1.25, (o.crouch || 0) + (o.grab || 0) * 0.45), grab = o.grab || 0;
+    const sc = o.spinCos === undefined ? 1 : o.spinCos;
+    const facingBack = sc < 0;
+    const sx = Math.max(0.18, Math.abs(sc)) * Math.sign(sc || 1);
+    const tt = o.t || 0, sp = o.speed || 0;
+    c.save(); c.scale(sx, 1);
+    c.lineCap = "round"; c.lineJoin = "round";
+    const gt = grab > 0.3 ? (o.grabType || "hugh") : "";
+    // board tweak per grab: nose pokes up, tail pokes up, melon/indy flatten
+    const tweak = ({ nose: -0.22, tail: 0.22, mute: 0.06, hugh: -0.06 }[gt] || 0) * grab;
+    if (!o.noSkis) drawBoard(c, tweak);
+
+    // body pulls the board up into a tuck when grabbing
+    const lift = grab * 6;
+    const hip = { x: 0, y: -34 + cr * 11 };
+    const kneeB = { x: -17 - cr * 2, y: -18 + cr * 6 - lift * 0.5 };
+    const kneeF = { x: 17 + cr * 2, y: -19 + cr * 6 - lift * 0.5 };
+    const footB = { x: -12, y: -5 }, footF = { x: 12, y: -5 };
+    const sh = { x: 2 + grab * 3, y: -62 + cr * 15 + grab * 6 };
+    const head = { x: sh.x + 4, y: sh.y - 13 };
+
+    // scarf
+    c.strokeStyle = HC.red; c.lineWidth = 5;
+    c.beginPath(); c.moveTo(sh.x, sh.y - 2);
+    const L = 18 + Math.min(18, sp / 50);
+    for (let i = 1; i <= 5; i++) c.lineTo(sh.x - L * i / 5, sh.y - 2 + Math.sin(tt * 14 - i) * (1.2 + i * 0.9) - i * 1.2);
+    c.stroke();
+
+    // pants (baggy board pants!)
+    const leg = (foot, knee, col) => {
+      c.strokeStyle = col; c.lineWidth = 11;
+      c.beginPath(); c.moveTo(hip.x + (foot.x < 0 ? -4 : 4), hip.y); c.lineTo(knee.x, knee.y); c.lineTo(foot.x, foot.y); c.stroke();
+      c.strokeStyle = HC.yellow; c.lineWidth = 1.6;
+      c.beginPath(); c.moveTo(lerp(hip.x, knee.x, 0.2), lerp(hip.y, knee.y, 0.2) + 3); c.lineTo(knee.x, knee.y + 3); c.stroke();
+    };
+    leg(footB, kneeB, "#1d2b4f");
+    leg(footF, kneeF, "#263a6b");
+    // boots
+    c.fillStyle = "#3b3f48"; c.strokeStyle = "#111"; c.lineWidth = 1.3;
+    rr(c, footB.x - 6, -10, 12, 8, 3); c.fill(); c.stroke();
+    rr(c, footF.x - 6, -10, 12, 8, 3); c.fill(); c.stroke();
+
+    // arms: out for balance, or reaching down to grab the board
+    const GH = {
+      hugh: [{ x: 3, y: -1 }, null],            // indy: back hand grabs toe edge between the feet
+      mute: [null, { x: -3, y: -1 }],           // melon: front hand grabs heel edge between the feet
+      nose: [null, { x: 38, y: -9 }],           // front hand grabs the nose
+      tail: [{ x: -38, y: -9 }, null],          // back hand grabs the tail
+    };
+    const g2 = gt ? GH[gt] : [null, null];
+    const wave = Math.sin(tt * 3) * 3;
+    const handB = o.flail ? { x: -26, y: sh.y - 20 } : g2[0] && grab > 0.3 ? g2[0] : { x: sh.x - 26, y: sh.y + 12 + wave };
+    const handF = o.flail ? { x: 26, y: sh.y - 24 } : g2[1] && grab > 0.3 ? g2[1] : { x: sh.x + 26, y: sh.y + 8 - wave };
+    limb(c, sh.x - 6, sh.y + 4, handB.x, handB.y, "#2f5fc4", 6.5, -0.4);
+    c.fillStyle = "#222"; c.beginPath(); c.arc(handB.x, handB.y, 3.4, 0, TAU); c.fill();
+
+    // torso (front-on, boarders ride sideways)
+    const jg = c.createLinearGradient(sh.x - 13, 0, sh.x + 13, 0);
+    jg.addColorStop(0, "#2f6be0"); jg.addColorStop(0.55, HC.blue); jg.addColorStop(1, "#6ea2ff");
+    c.fillStyle = jg; rr(c, sh.x - 13, sh.y - 2, 26, hip.y - sh.y + 8, 9); c.fill();
+    c.strokeStyle = "#1a3f9a"; c.lineWidth = 1.5; c.stroke();
+    [HC.red, HC.yellow, HC.green].forEach((col, i) => { c.fillStyle = col; c.fillRect(sh.x - 13, sh.y + 7 + i * 4, 26, 3.2); });
+    if (!facingBack) {
+      c.fillStyle = "#fff"; c.beginPath(); c.arc(sh.x, hip.y - 8, 4.8, 0, TAU); c.fill();
+      c.fillStyle = HC.blue; c.font = "bold 7px Arial"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("H", sh.x, hip.y - 7.5);
+    } else {
+      c.save(); c.scale(-1, 1); c.fillStyle = "#fff"; c.font = "bold 5.5px Arial"; c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillText("HUGHGLE", -sh.x, hip.y - 8); c.restore();
+    }
+    c.fillStyle = "#1a3f9a"; c.fillRect(sh.x - 13, hip.y + 2, 26, 4);
+
+    // head (looking down the hill)
+    c.fillStyle = "#f2c19b"; c.beginPath(); c.arc(head.x, head.y, 8.5, 0, TAU); c.fill();
+    c.save();
+    c.beginPath(); c.arc(head.x, head.y - 1, 9.4, Math.PI, 0); c.closePath(); c.clip();
+    [HC.blue, HC.red, HC.yellow, HC.green].forEach((col, i) => { c.fillStyle = col; c.fillRect(head.x - 10, head.y - 11 + i * 3, 20, 3); });
+    c.restore();
+    c.fillStyle = "#fff"; c.fillRect(head.x - 9.6, head.y - 2.5, 19.2, 3);
+    c.fillStyle = HC.yellow; c.beginPath(); c.arc(head.x - 2 + Math.sin(tt * 9) * 1.2, head.y - 12 + Math.cos(tt * 11), 3.8, 0, TAU); c.fill();
+    if (!facingBack) {
+      c.fillStyle = "#222"; c.fillRect(head.x - 8, head.y + 0.5, 6, 2.4);
+      const gl = c.createLinearGradient(head.x, head.y, head.x + 10, head.y + 5);
+      gl.addColorStop(0, "#7cf3ff"); gl.addColorStop(0.5, "#4285f4"); gl.addColorStop(1, "#c33dd8");
+      c.fillStyle = gl; rr(c, head.x + 0.5, head.y - 0.5, 9.5, 5.5, 2.5); c.fill();
+      c.strokeStyle = "#111"; c.lineWidth = 1.3; c.stroke();
+      c.fillStyle = "rgba(255,255,255,.8)"; c.fillRect(head.x + 2.5, head.y + 0.6, 2.5, 1.2);
+      c.strokeStyle = "#8a4b2c"; c.lineWidth = 1.2; c.beginPath(); c.arc(head.x + 5, head.y + 5.5, 2.2, 0.1, Math.PI - 0.6); c.stroke();
+    } else { c.fillStyle = "#222"; c.fillRect(head.x - 9, head.y + 0.5, 18, 2.6); }
+
+    // front arm on top
+    limb(c, sh.x + 6, sh.y + 4, handF.x, handF.y, HC.blue, 7, 0.4);
+    c.fillStyle = "#222"; c.beginPath(); c.arc(handF.x, handF.y, 3.4, 0, TAU); c.fill();
+    c.restore();
+  }
+
   function limb(c, x1, y1, x2, y2, col, w, bend) {
     const mx = (x1 + x2) / 2 + (y2 - y1) * bend * 0.3, my = (y1 + y2) / 2 - (x2 - x1) * bend * 0.3;
     c.strokeStyle = col; c.lineWidth = w;
@@ -2584,7 +2737,7 @@ const SkiGame = (() => {
       const flips = Math.floor((Math.abs(p.flipIn) + 1.4) / TAU), spin = Math.round(p.spinIn / Math.PI) * 180;
       let label = "";
       if (flips && spin >= 360) label = `${flips > 1 ? flips + "x " : ""}CORK ${spin}`;
-      else label = [flips ? `${flips > 1 ? flips + "x " : ""}${p.flipIn < 0 ? "BACKFLIP" : "FRONTFLIP"}` : "", spin >= 180 ? spin : "", p.grabT > 0.25 ? ({ hugh: "HUGH GRAB", tail: "TAIL GRAB", nose: "NOSE GRAB", mute: "MUTE GRAB" }[p.grabType] || "GRAB") : ""].filter(Boolean).join(" + ");
+      else label = [flips ? `${flips > 1 ? flips + "x " : ""}${p.flipIn < 0 ? "BACKFLIP" : "FRONTFLIP"}` : "", spin >= 180 ? spin : "", p.grabT > 0.25 ? ((gear === "board" ? { hugh: "INDY GRAB", tail: "TAIL GRAB", nose: "NOSE GRAB", mute: "MELON GRAB" } : { hugh: "HUGH GRAB", tail: "TAIL GRAB", nose: "NOSE GRAB", mute: "MUTE GRAB" })[p.grabType] || "GRAB") : ""].filter(Boolean).join(" + ");
       if (label) txt(label, W / 2, H * 0.44, 26, "#fff", "center", 6);
     }
 
@@ -2602,7 +2755,7 @@ const SkiGame = (() => {
     // controls hint for first seconds
     if (s.t < 7 && !s.over) {
       ctx.globalAlpha = clamp(7 - s.t, 0, 1);
-      txt("HOLD SPACE to charge jump  •  ← → flip  •  ↓ spin  •  SHIFT grab = float! (+← tail, +→ nose, +↓ mute)", W / 2, H - 28, 15, "#fff", "center", 4, "700");
+      txt(`HOLD SPACE to charge jump  •  ← → flip  •  ↓ spin  •  SHIFT grab = float! (+← tail, +→ nose, +↓ ${gear === "board" ? "melon" : "mute"})`, W / 2, H - 28, 15, "#fff", "center", 4, "700");
       ctx.globalAlpha = 1;
     }
     if (s.paused) { ctx.fillStyle = "rgba(0,10,40,.45)"; ctx.fillRect(0, 0, W, H); txt("PAUSED", W / 2, H / 2, 48, "#fff", "center", 8); txt("press P", W / 2, H / 2 + 34, 18, "#fff", "center", 4); }
@@ -2621,24 +2774,44 @@ const SkiGame = (() => {
   }
 
   function drawTitle() {
-    const pw = Math.min(560, W - 40), ph = 330, px = W / 2 - pw / 2, py = H / 2 - ph / 2 - 20;
+    const pw = Math.min(560, W - 40), ph = 400, px = W / 2 - pw / 2; let py = H / 2 - ph / 2 - 30;
     panel(px, py, pw, ph);
-    hughgleWord(W / 2, py + 70, 54);
-    txt("CORK 7", W / 2, py + 122, 44, HC.blue, "center", 0);
-    ctx.font = "italic 15px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
-    ctx.fillText("A Hughgle Doodle  •  Winter Games", W / 2, py + 148);
-    const rows = [["HOLD SPACE", "Charge it up — let go to jump!"], ["← / →", "Backflip / Frontflip"], ["↓", "Spin — flip + spin = CORK!"], ["SHIFT", "Grab = float longer! Add ← → ↓ for new grabs"], ["1 / 2", "Shop: 60 coins = speed lvl, 70 = +1 life"]];
+    hughgleWord(W / 2, py + 64, 50);
+    txt("CORK 7", W / 2, py + 110, 40, HC.blue, "center", 0);
+    ctx.font = "italic 14px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
+    ctx.fillText("A Hughgle Doodle  •  Winter Games", W / 2, py + 134);
+    // gear picker
+    state.gearBtns = [];
+    [["ski", "SKIS"], ["board", "SNOWBOARD"]].forEach(([g, label], i) => {
+      const bw = 168, bh = 58, bx = W / 2 + (i ? 8 : -bw - 8), by = py + 146;
+      const on = gear === g;
+      ctx.save();
+      if (on) { ctx.shadowColor = "rgba(66,133,244,.5)"; ctx.shadowBlur = 14; }
+      ctx.fillStyle = on ? "#e8f0fe" : "#f1f3f4"; rr(ctx, bx, by, bw, bh, 14); ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = on ? HC.blue : "#dadce0"; ctx.lineWidth = on ? 3 : 1.5; rr(ctx, bx, by, bw, bh, 14); ctx.stroke();
+      // mini rider icon
+      ctx.save(); ctx.translate(bx + 30, by + 50); ctx.scale(0.55, 0.55); ctx.rotate(0.15);
+      (g === "board" ? drawBoarder : drawSkier)(ctx, { crouch: 0.4, grab: 0, spinCos: 1, t: state.t, speed: 200 });
+      ctx.restore();
+      ctx.font = "900 14px Arial"; ctx.fillStyle = on ? HC.blue : "#5f6368"; ctx.textAlign = "left"; ctx.fillText(label, bx + 58, by + 35);
+      if (on) { ctx.fillStyle = HC.green; ctx.font = "bold 11px Arial"; ctx.fillText("✓ picked", bx + 58, by + 50); }
+      state.gearBtns.push({ x: bx, y: by, w: bw, h: bh, g });
+    });
+    ctx.font = "12px Arial"; ctx.fillStyle = "#80868b"; ctx.textAlign = "center"; ctx.fillText("click to pick • or press B / ← →", W / 2, py + 222);
+    py += 74;
+    const rows = [["HOLD SPACE", "Charge it up — let go to jump!"], ["← / →", "Backflip / Frontflip"], ["↓", "Spin — flip + spin = CORK!"], ["SHIFT", gear === "board" ? "Grab the board! +← tail +→ nose +↓ melon" : "Grab = float! Add ← → ↓ for new grabs"], ["1 / 2", "Shop: 60 coins = speed lvl, 70 = +1 life"]];
     rows.forEach(([k, v], i) => {
       ctx.font = "bold 14px Arial"; ctx.fillStyle = "#1a73e8"; ctx.textAlign = "right"; ctx.fillText(k, W / 2 - 14, py + 182 + i * 22);
       ctx.font = "14px Arial"; ctx.fillStyle = "#3c4043"; ctx.textAlign = "left"; ctx.fillText(v, W / 2 + 4, py + 182 + i * 22);
     });
     const pulse = 1 + Math.sin(state.t * 5) * 0.04;
-    ctx.save(); ctx.translate(W / 2, py + ph + 36); ctx.scale(pulse, pulse);
+    ctx.save(); ctx.translate(W / 2, py + ph - 74 + 36); ctx.scale(pulse, pulse);
     ctx.fillStyle = HC.blue; rr(ctx, -150, -24, 300, 48, 24); ctx.fill();
     ctx.fillStyle = "#fff"; ctx.font = "bold 18px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText("▶  PRESS SPACE OR TAP TO RIDE", 0, 1);
     ctx.restore(); ctx.textBaseline = "alphabetic";
-    if (best) { ctx.font = "bold 13px Arial"; ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(`BEST: ${best.toLocaleString()}`, W / 2, py + ph + 82); }
+    if (best) { ctx.font = "bold 13px Arial"; ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(`BEST: ${best.toLocaleString()}`, W / 2, py + ph - 74 + 82); }
   }
 
   function drawGameOver() {
@@ -2722,6 +2895,10 @@ const SkiGame = (() => {
         }
         const hitBtn = state.mode === "play" && !state.over && (state.shopBtns || []).find(b => px > b.x && px < b.x + b.w && py > b.y && py < b.y + b.h);
         if (hitBtn) { askBuy(hitBtn.what); continue; }
+        if (state.mode === "title") {
+          const gb = (state.gearBtns || []).find(b => px > b.x && px < b.x + b.w && py > b.y && py < b.y + b.h);
+          if (gb) { setGear(gb.g); return; }
+        }
         if (state.mode === "title" || state.over) { if (!state.over || state.p.crashT > 1.9) startRun(); return; }
         if (!state.p.air) { startCharge(); touch.hold = true; }
         else if (x < 0.5) touch.left = true; else touch.right = true;
@@ -2738,7 +2915,547 @@ const SkiGame = (() => {
   }
 
   // exposed for the home-page doodle
-  return { init, open, close, drawSkier: (c, o) => drawSkier(c, o), _state: () => state, _keys: () => keys, _ground: x => ground(x) };
+  return { init, open, close, drawSkier: (c, o) => drawSkier(c, o), drawBoarder: (c, o) => drawBoarder(c, o), _state: () => state, _keys: () => keys, _ground: x => ground(x) };
+})();
+</script>
+<script>
+/* ---------- Spring / Summer / Fall thumbnails (games coming soon) ---------- */
+(function () {
+  const TAU = Math.PI * 2;
+  const HC = { blue: "#4285f4", red: "#ea4335", yellow: "#fbbc05", green: "#34a853" };
+  const LCOLS = [HC.blue, HC.red, HC.yellow, HC.blue, HC.green, HC.red, HC.yellow];
+  const DW = 540, DH = 210;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const R = (a, b) => a + Math.random() * (b - a);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  function setup(id) {
+    const cv = document.getElementById(id);
+    if (!cv) return null;
+    cv.width = DW * dpr; cv.height = DH * dpr;
+    return cv.getContext("2d");
+  }
+  function rr(c, x, y, w, h, r) {
+    c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+  }
+  function sky(c, stops) {
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const g = c.createLinearGradient(0, 0, 0, DH);
+    stops.forEach(([p, col]) => g.addColorStop(p, col));
+    c.fillStyle = g; c.fillRect(0, 0, DW, DH);
+  }
+  function glow(c, x, y, r, col) {
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, col); g.addColorStop(1, "rgba(255,255,255,0)");
+    c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  function cloud(c, x, y, s, a = 0.95) {
+    c.save(); c.translate(x, y); c.scale(s, s);
+    c.fillStyle = `rgba(160,190,220,${a * 0.35})`;
+    [[2, 6, 18], [24, -2, 22], [48, 6, 16], [26, 10, 18]].forEach(([p, q, r]) => { c.beginPath(); c.arc(p, q + 3, r, 0, TAU); c.fill(); });
+    c.fillStyle = `rgba(255,255,255,${a})`;
+    [[0, 4, 18], [22, -6, 22], [46, 4, 16], [24, 8, 18]].forEach(([p, q, r]) => { c.beginPath(); c.arc(p, q, r, 0, TAU); c.fill(); });
+    c.restore();
+  }
+  // big Hughgle letters standing in the scene, with a themed "cap" on top (like the snow caps in Winter)
+  function sceneWord(c, T, baseY, size, capFn, baseFn) {
+    c.save(); c.translate(DW / 2, baseY - size * 0.35); c.scale(1, 0.32);
+    const wg = c.createRadialGradient(0, 0, 10, 0, 0, size * 3.4);
+    wg.addColorStop(0, "rgba(255,255,255,.75)"); wg.addColorStop(1, "rgba(255,255,255,0)");
+    c.fillStyle = wg; c.beginPath(); c.arc(0, 0, size * 3.4, 0, TAU); c.fill(); c.restore();
+    c.font = `bold ${size}px 'Product Sans', Arial, sans-serif`; c.textBaseline = "alphabetic";
+    const word = "Hughgle";
+    let total = 0; const ws = [...word].map(ch => { const w = c.measureText(ch).width; total += w; return w; });
+    let x = DW / 2 - total / 2;
+    [...word].forEach((ch, i) => {
+      const bounce = Math.max(0, Math.sin(T * 3 - i * 0.6)) * 3;
+      const y = baseY - bounce;
+      c.lineJoin = "round";
+      c.strokeStyle = "rgba(0,0,0,.12)"; c.lineWidth = 7; c.strokeText(ch, x + 2, y + 3);
+      c.strokeStyle = "#fff"; c.lineWidth = 5; c.strokeText(ch, x, y);
+      c.fillStyle = LCOLS[i]; c.fillText(ch, x, y);
+      // shine
+      c.save(); c.globalAlpha = 0.25; c.fillStyle = "#fff";
+      c.beginPath(); c.rect(x, y - size * 0.75, ws[i], size * 0.22); c.clip(); c.fillText(ch, x, y); c.restore();
+      const tall = "Hhl".includes(ch);
+      const capY = y - (tall ? size * 0.72 : size * 0.5);
+      if (capFn) capFn(x + ws[i] / 2, capY, ws[i], i);
+      if (baseFn) baseFn(x + ws[i] / 2, y, ws[i], i);
+      x += ws[i];
+    });
+  }
+  function soonBadge(c, T) {
+    c.save(); c.translate(DW - 74, 24);
+    const pulse = 1 + Math.sin(T * 4) * 0.03; c.scale(pulse, pulse);
+    c.shadowColor = "rgba(0,0,0,.3)"; c.shadowBlur = 8; c.shadowOffsetY = 2;
+    c.fillStyle = "rgba(32,33,36,.88)"; rr(c, -62, -14, 124, 28, 14); c.fill();
+    c.shadowBlur = 0; c.shadowOffsetY = 0;
+    const cols = [HC.blue, HC.red, HC.yellow, HC.green];
+    cols.forEach((col, i) => { c.fillStyle = col; c.beginPath(); c.arc(-48 + i * 0, 0, 0, 0, TAU); c.fill(); });
+    c.fillStyle = HC.yellow; c.beginPath(); c.arc(-47, 0, 4, 0, TAU); c.fill();
+    c.fillStyle = "#fff"; c.font = "bold 13px Arial"; c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillText("COMING SOON", 6, 1); c.restore();
+  }
+
+  // ---------- detailed Hughgle athlete (side view, facing right) ----------
+  // pose: { lHip, lKnee, rHip, rKnee, lSh, lEl, rSh, rEl, lean } angles in radians (0 = straight down)
+  function limb2(c, x, y, a1, l1, a2, l2, col, w, outline) {
+    const kx = x + Math.sin(a1) * l1, ky = y + Math.cos(a1) * l1;
+    const fx = kx + Math.sin(a1 + a2) * l2, fy = ky + Math.cos(a1 + a2) * l2;
+    c.lineCap = "round"; c.lineJoin = "round";
+    c.strokeStyle = outline; c.lineWidth = w + 3; c.beginPath(); c.moveTo(x, y); c.lineTo(kx, ky); c.lineTo(fx, fy); c.stroke();
+    c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(x, y); c.lineTo(kx, ky); c.lineTo(fx, fy); c.stroke();
+    return { kx, ky, fx, fy };
+  }
+  function hero(c, x, y, s, P, kit) {
+    const OL = "#13213f";
+    c.save(); c.translate(x, y); c.scale(s, s); c.rotate(P.lean || 0);
+    const hip = { x: 0, y: -34 }, sh = { x: 3, y: -62 };
+    // back arm
+    const bA = limb2(c, sh.x - 2, sh.y + 2, P.lSh, 13, P.lEl, 12, kit.sleeveDark, 6, OL);
+    c.fillStyle = kit.glove; c.beginPath(); c.arc(bA.fx, bA.fy, 3.6, 0, TAU); c.fill();
+    // back leg
+    const bL = limb2(c, hip.x - 2, hip.y, P.lHip, 17, P.lKnee, 16, kit.pantsDark, 8, OL);
+    kit.foot(c, bL.fx, bL.fy, P.lHip + P.lKnee, true);
+    // body
+    const jg = c.createLinearGradient(-12, 0, 14, 0);
+    jg.addColorStop(0, kit.jerseyDark); jg.addColorStop(0.55, kit.jersey); jg.addColorStop(1, kit.jerseyLight);
+    c.fillStyle = OL; rr(c, -13.5, sh.y - 3.5, 29, hip.y - sh.y + 9, 10); c.fill();
+    c.fillStyle = jg; rr(c, -12, sh.y - 2, 26, hip.y - sh.y + 6, 9); c.fill();
+    [HC.red, HC.yellow, HC.green].forEach((col, i) => { c.fillStyle = col; c.fillRect(-12, sh.y + 6 + i * 3.6, 26, 2.8); });
+    c.fillStyle = "#fff"; c.beginPath(); c.arc(4, hip.y - 9, 5.4, 0, TAU); c.fill();
+    c.fillStyle = kit.jersey; c.font = "bold 8px Arial"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("H", 4, hip.y - 8.5);
+    if (kit.pads) { c.fillStyle = kit.jerseyDark; c.beginPath(); c.ellipse(4, sh.y + 1, 15, 6, 0, Math.PI, TAU); c.fill(); }
+    // front leg
+    const fL = limb2(c, hip.x + 3, hip.y, P.rHip, 17, P.rKnee, 16, kit.pants, 8, OL);
+    kit.foot(c, fL.fx, fL.fy, P.rHip + P.rKnee, false);
+    // head
+    const hx = sh.x + 6, hy = sh.y - 12;
+    c.fillStyle = OL; c.beginPath(); c.arc(hx, hy, 10, 0, TAU); c.fill();
+    c.fillStyle = "#f2c19b"; c.beginPath(); c.arc(hx, hy, 8.6, 0, TAU); c.fill();
+    c.fillStyle = "#fff"; c.beginPath(); c.arc(hx + 4.5, hy - 1, 2, 0, TAU); c.fill();
+    c.fillStyle = "#111"; c.beginPath(); c.arc(hx + 5, hy - 1, 1, 0, TAU); c.fill();
+    c.strokeStyle = "#8a4b2c"; c.lineWidth = 1.2; c.beginPath(); c.arc(hx + 4, hy + 3.5, 2.2, 0.2, Math.PI - 0.6); c.stroke();
+    kit.head(c, hx, hy);
+    // front arm
+    const fA = limb2(c, sh.x + 3, sh.y + 2, P.rSh, 13, P.rEl, 12, kit.sleeve, 6.5, OL);
+    c.fillStyle = kit.glove; c.beginPath(); c.arc(fA.fx, fA.fy, 3.8, 0, TAU); c.fill();
+    c.restore();
+    return { hand: fA, handB: bA, footF: fL, footB: bL };
+  }
+
+  // ======================= SPRING: football =======================
+  const springC = setup("doodleSpring");
+  const petals = Array.from({ length: 34 }, () => ({ x: R(0, DW), y: R(-DH, DH), r: R(0, TAU), v: R(15, 35), s: R(2.5, 4.5) }));
+  const crowd = Array.from({ length: 140 }, (_, i) => ({ x: (i % 70) * 7.8 + R(-1, 1), row: Math.floor(i / 70), c: ["#ea4335", "#4285f4", "#fbbc05", "#34a853", "#ffffff", "#ff9ec4"][Math.floor(R(0, 6))], p: R(0, TAU) }));
+  const footKit = {
+    jersey: HC.blue, jerseyDark: "#2a5fcc", jerseyLight: "#7aa9ff", sleeve: HC.blue, sleeveDark: "#2a5fcc",
+    pants: "#f5f5f5", pantsDark: "#d5d9e0", glove: "#fff", pads: true,
+    foot(c, x, y, a, back) { c.save(); c.translate(x, y); c.rotate(-a * 0.25); c.fillStyle = "#13213f"; rr(c, -5, -3, 13, 6, 3); c.fill(); c.fillStyle = back ? "#333" : "#111"; rr(c, -4, -2, 11, 4, 2); c.fill(); c.fillStyle = "#fff"; c.fillRect(-2, 1.6, 1.5, 2); c.fillRect(2, 1.6, 1.5, 2); c.restore(); },
+    head(c, x, y) {
+      const g = c.createRadialGradient(x - 3, y - 6, 1, x, y - 2, 12); g.addColorStop(0, "#8fb6ff"); g.addColorStop(1, "#1a5fd6");
+      c.fillStyle = "#13213f"; c.beginPath(); c.arc(x - 1, y - 1.5, 11.5, Math.PI * 0.75, TAU * 1.03); c.fill();
+      c.fillStyle = g; c.beginPath(); c.arc(x - 1, y - 1.5, 10.3, Math.PI * 0.78, TAU * 1.02); c.fill();
+      c.fillStyle = HC.yellow; c.fillRect(x - 3, y - 12, 3, 10);
+      c.strokeStyle = "#e8eaed"; c.lineWidth = 1.8; c.beginPath(); c.moveTo(x + 6, y - 2); c.lineTo(x + 11, y); c.lineTo(x + 10, y + 5); c.moveTo(x + 7, y + 2); c.lineTo(x + 11, y + 2.5); c.stroke();
+    },
+  };
+  function drawSpring(T, dt) {
+    const c = springC;
+    sky(c, [[0, "#5fb8ff"], [0.55, "#bfe6ff"], [1, "#e9f7ff"]]);
+    glow(c, 470, 40, 90, "rgba(255,250,210,.9)");
+    c.fillStyle = "#fffbe0"; c.beginPath(); c.arc(470, 40, 20, 0, TAU); c.fill();
+    cloud(c, (60 + T * 8) % (DW + 120) - 60, 34, 0.8); cloud(c, (300 + T * 5) % (DW + 120) - 60, 22, 0.6, 0.85);
+    // stadium stands + crowd
+    const sg = c.createLinearGradient(0, 70, 0, 112); sg.addColorStop(0, "#5c6b80"); sg.addColorStop(1, "#38455a");
+    c.fillStyle = sg; c.beginPath(); c.moveTo(0, 112); c.lineTo(0, 82); c.quadraticCurveTo(270, 56, 540, 82); c.lineTo(540, 112); c.fill();
+    for (const p of crowd) { const yy = 78 + p.row * 11 - Math.sin(p.x / 540 * Math.PI) * 14 + Math.abs(Math.sin(T * 6 + p.p)) * -1.6; c.fillStyle = p.c; c.beginPath(); c.arc(p.x, yy + 6, 2.4, 0, TAU); c.fill(); c.fillStyle = "#f2c19b"; c.beginPath(); c.arc(p.x, yy + 2.4, 1.7, 0, TAU); c.fill(); }
+    c.fillStyle = "#2b3547"; c.fillRect(0, 106, DW, 8);
+    c.fillStyle = HC.blue; c.fillRect(0, 106, DW, 2);
+    // light towers
+    [[22, 0.8], [518, 0.8]].forEach(([x]) => { c.fillStyle = "#4a5568"; c.fillRect(x - 2, 40, 4, 70); c.fillStyle = "#fff8c4"; rr(c, x - 12, 32, 24, 10, 2); c.fill(); glow(c, x, 37, 26, "rgba(255,250,200,.6)"); });
+    // field: perspective stripes
+    const fy = 114;
+    for (let i = -2; i < 12; i++) {
+      c.fillStyle = i % 2 ? "#3ea84b" : "#34983f";
+      c.beginPath(); c.moveTo(i * 54, fy); c.lineTo(i * 54 + 54, fy); c.lineTo(i * 70 + 70 - 70, DH); c.lineTo(i * 70 - 70, DH); c.fill();
+    }
+    const fg = c.createLinearGradient(0, fy, 0, DH); fg.addColorStop(0, "rgba(0,40,0,.25)"); fg.addColorStop(0.3, "rgba(0,0,0,0)");
+    c.fillStyle = fg; c.fillRect(0, fy, DW, DH - fy);
+    c.strokeStyle = "rgba(255,255,255,.85)"; c.lineWidth = 2;
+    for (let i = -1; i < 12; i++) { c.beginPath(); c.moveTo(i * 54 + 54, fy); c.lineTo(i * 70, DH); c.stroke(); }
+    c.fillStyle = "rgba(255,255,255,.8)"; c.font = "bold 13px Arial"; c.textAlign = "center";
+    ["10", "20", "30", "40", "50"].forEach((n, i) => c.fillText(n, 82 + i * 98, 200));
+    // cherry blossom trees (layered puffs)
+    [[16, 118, 1.1], [528, 116, 1]].forEach(([x, y, s]) => {
+      c.save(); c.translate(x, y); c.scale(s, s);
+      c.fillStyle = "#6b3f25"; c.beginPath(); c.moveTo(-5, 12); c.lineTo(-3, -26); c.lineTo(3, -26); c.lineTo(5, 12); c.fill();
+      c.strokeStyle = "#6b3f25"; c.lineWidth = 3; c.beginPath(); c.moveTo(0, -18); c.lineTo(-12, -30); c.moveTo(0, -20); c.lineTo(12, -32); c.stroke();
+      [["#f48fb1", -14, -36, 16], ["#f8bbd0", 12, -38, 17], ["#fce4ec", 0, -48, 16], ["#f8bbd0", -4, -32, 14], ["#ffd6e7", 18, -28, 11], ["#f48fb1", -20, -26, 10]].forEach(([col, a, b, r]) => {
+        c.fillStyle = col; c.beginPath(); c.arc(a, b, r, 0, TAU); c.fill();
+      });
+      c.fillStyle = "rgba(255,255,255,.7)"; [[-6, -50], [8, -44], [-16, -38], [14, -34]].forEach(([a, b]) => { c.beginPath(); c.arc(a, b, 2, 0, TAU); c.fill(); });
+      c.restore();
+    });
+    // Hughgle letters made of flower hedges
+    sceneWord(c, T, 66, 40, (cx, cy, w, i) => {
+      for (let k = -2; k <= 2; k++) { c.fillStyle = ["#ff8fb8", "#fff", "#ffd54f"][(k + i + 6) % 3]; c.beginPath(); c.arc(cx + k * w * 0.16, cy - 1 + (k % 2) * 2, 3, 0, TAU); c.fill(); }
+      c.fillStyle = "#43a047"; c.beginPath(); c.ellipse(cx, cy + 3, w * 0.42, 3, 0, 0, TAU); c.fill();
+    });
+    // goal posts (3D-ish yellow)
+    const gx = 440;
+    c.lineCap = "round";
+    const post = (x1, y1, x2, y2) => { c.strokeStyle = "#b88600"; c.lineWidth = 7; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.strokeStyle = "#ffd23f"; c.lineWidth = 4.5; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.strokeStyle = "rgba(255,255,255,.6)"; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x1 - 1, y1); c.lineTo(x2 - 1, y2); c.stroke(); };
+    c.fillStyle = "rgba(0,0,0,.18)"; c.beginPath(); c.ellipse(gx + 6, 184, 22, 4, 0, 0, TAU); c.fill();
+    post(gx, 182, gx, 122); post(gx - 32, 122, gx + 32, 122); post(gx - 32, 122, gx - 32, 52); post(gx + 32, 122, gx + 32, 52);
+    c.fillStyle = HC.red; c.beginPath(); c.moveTo(gx - 32, 52); c.lineTo(gx - 20, 48 + Math.sin(T * 6) * 2); c.lineTo(gx - 32, 44); c.fill();
+    c.beginPath(); c.moveTo(gx + 32, 52); c.lineTo(gx + 44, 48 + Math.sin(T * 6 + 1) * 2); c.lineTo(gx + 32, 44); c.fill();
+    // kicker
+    const Pd = 3, u = (T % Pd) / Pd;
+    const kx = 120 + Math.min(u, 0.25) / 0.25 * 34;
+    const runPh = u < 0.25 ? Math.sin(T * 16) : 0;
+    const kick = u > 0.22 && u < 0.45 ? Math.sin(clamp((u - 0.22) / 0.2, 0, 1) * Math.PI * 0.9) : 0;
+    c.fillStyle = "rgba(0,0,0,.2)"; c.beginPath(); c.ellipse(kx + 4, 186, 20, 4, 0, 0, TAU); c.fill();
+    hero(c, kx, 186, 1, {
+      lHip: -0.3 + runPh * 0.5, lKnee: 0.4, rHip: 0.25 - runPh * 0.5 - kick * 1.7, rKnee: kick ? 0.1 : 0.5,
+      lSh: 0.9 + kick * 1.2, lEl: -0.6, rSh: -0.7 - kick * 0.8, rEl: -0.4, lean: kick * -0.2 + (u < 0.25 ? 0.12 : 0),
+    }, footKit);
+    // ball with spiral + trail
+    let bx, by, rot = 0;
+    if (u < 0.3) { bx = kx + 40; by = 181; }
+    else { const k = Math.min(1, (u - 0.3) / 0.42); bx = kx + 40 + (gx + 10 - kx - 40) * k; by = 181 - Math.sin(k * Math.PI * 0.92) * 150; rot = k * 18;
+      for (let i = 1; i < 7; i++) { const kk = Math.max(0, k - i * 0.025); c.fillStyle = `rgba(255,255,255,${0.5 - i * 0.07})`; c.beginPath(); c.arc(kx + 40 + (gx + 10 - kx - 40) * kk, 181 - Math.sin(kk * Math.PI * 0.92) * 150, 5 - i * 0.6, 0, TAU); c.fill(); } }
+    c.save(); c.translate(bx, by); c.rotate(rot);
+    const bg = c.createRadialGradient(-3, -3, 1, 0, 0, 12); bg.addColorStop(0, "#c46a2b"); bg.addColorStop(1, "#6b3410");
+    c.fillStyle = "#2b1406"; c.beginPath(); c.ellipse(0, 0, 12.5, 7.8, 0, 0, TAU); c.fill();
+    c.fillStyle = bg; c.beginPath(); c.ellipse(0, 0, 11.2, 6.6, 0, 0, TAU); c.fill();
+    c.strokeStyle = "#fff"; c.lineWidth = 1.4; c.beginPath(); c.moveTo(-4.5, -0.5); c.lineTo(4.5, -0.5); for (let i = -3; i <= 3; i += 2) { c.moveTo(i, -2.5); c.lineTo(i, 1.5); } c.stroke();
+    c.strokeStyle = "rgba(255,255,255,.8)"; c.beginPath(); c.arc(-9, 0, 3, -1, 1); c.moveTo(9, 0); c.arc(9, 0, 3, Math.PI - 1, Math.PI + 1); c.stroke();
+    c.restore();
+    if (u > 0.7 && u < 0.96) {
+      const a = 1 - (u - 0.7) / 0.26;
+      c.save(); c.globalAlpha = a; c.translate(300, 100); c.scale(0.9 + (1 - a) * 0.3, 0.9 + (1 - a) * 0.3);
+      c.font = "900 30px 'Arial Black', Arial"; c.textAlign = "center"; c.lineJoin = "round";
+      c.lineWidth = 8; c.strokeStyle = "#13213f"; c.strokeText("IT'S GOOD!", 0, 0);
+      c.lineWidth = 4; c.strokeStyle = "#fff"; c.strokeText("IT'S GOOD!", 0, 0);
+      c.fillStyle = HC.green; c.fillText("IT'S GOOD!", 0, 0);
+      c.restore();
+      for (let i = 0; i < 12; i++) { c.fillStyle = LCOLS[i % 7]; c.globalAlpha = a; c.fillRect(gx + Math.cos(i * 0.52 + T) * (1 - a) * 80, 70 + Math.sin(i * 0.52 + T) * (1 - a) * 60, 4, 6); }
+      c.globalAlpha = 1;
+    }
+    // petals
+    for (const p of petals) {
+      p.y += p.v * dt; p.x += (Math.sin(T + p.r) * 25 + 15) * dt; p.r += dt * 3;
+      if (p.y > DH + 6 || p.x > DW + 6) { p.y = -6; p.x = R(-40, DW); }
+      c.save(); c.translate(p.x, p.y); c.rotate(p.r); c.scale(1, Math.abs(Math.cos(p.r * 1.3)) + 0.3);
+      c.fillStyle = "#ffb7d2"; c.beginPath(); c.ellipse(0, 0, p.s, p.s * 0.6, 0, 0, TAU); c.fill();
+      c.fillStyle = "#fff0f6"; c.beginPath(); c.ellipse(-p.s * 0.3, -p.s * 0.15, p.s * 0.35, p.s * 0.2, 0, 0, TAU); c.fill();
+      c.restore();
+    }
+    soonBadge(c, T);
+  }
+
+  // ======================= SUMMER: driving =======================
+  const sumC = setup("doodleSummer");
+  const puffs = [];
+  function palm(c, x, y, s, T) {
+    c.save(); c.translate(x, y); c.scale(s, s);
+    c.strokeStyle = "#13213f"; c.lineWidth = 8; c.lineCap = "round";
+    c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(8, -30, 2, -58); c.stroke();
+    c.strokeStyle = "#8a5a32"; c.lineWidth = 6; c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(8, -30, 2, -58); c.stroke();
+    c.strokeStyle = "#5a3520"; c.lineWidth = 1;
+    for (let k = 0; k < 7; k++) { const t = k / 7, px = 8 * 2 * t * (1 - t) + 2 * t * t, py = -58 * t; c.beginPath(); c.moveTo(px - 3, py); c.lineTo(px + 3, py - 1); c.stroke(); }
+    [-2.7, -2.2, -1.5, -0.8, -0.2, 0.4].forEach((a, k) => {
+      c.save(); c.translate(2, -58); c.rotate(a + Math.sin(T * 2.5 + k) * 0.06);
+      c.fillStyle = "#13213f"; c.beginPath(); c.moveTo(0, -1); c.quadraticCurveTo(18, -12, 38, 6); c.quadraticCurveTo(18, 1, 0, 5); c.fill();
+      c.fillStyle = k % 2 ? "#2e7d32" : "#43a047"; c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(18, -10, 36, 5); c.quadraticCurveTo(18, 0, 0, 3.5); c.fill();
+      c.restore();
+    });
+    c.fillStyle = "#6b3f25"; [[-2, -56], [5, -55], [1, -52]].forEach(([a, b]) => { c.beginPath(); c.arc(a, b, 3, 0, TAU); c.fill(); });
+    c.restore();
+  }
+  function drawSummer(T, dt) {
+    const c = sumC;
+    const speed = 160; // road scroll speed
+    sky(c, [[0, "#1590f0"], [0.5, "#74c8ff"], [1, "#d6f1ff"]]);
+    // sun + glow + rays
+    glow(c, 470, 40, 110, "rgba(255,240,170,.85)");
+    c.save(); c.translate(470, 40); c.rotate(T * 0.25);
+    for (let i = 0; i < 14; i++) { c.rotate(TAU / 14); c.fillStyle = "rgba(255,226,90,.35)"; c.beginPath(); c.moveTo(-4, -28); c.lineTo(0, -56); c.lineTo(4, -28); c.fill(); }
+    c.restore();
+    const sg = c.createRadialGradient(464, 34, 2, 470, 40, 24); sg.addColorStop(0, "#fff8c4"); sg.addColorStop(1, "#ffc400");
+    c.fillStyle = sg; c.beginPath(); c.arc(470, 40, 22, 0, TAU); c.fill();
+    for (let i = 0; i < 3; i++) cloud(c, ((i * 220 - T * 10) % (DW + 200) + DW + 200) % (DW + 200) - 100, 22 + i * 12, 0.55, 0.75);
+    // ocean
+    const og = c.createLinearGradient(0, 76, 0, 112); og.addColorStop(0, "#1aa3e8"); og.addColorStop(1, "#0b6fc2");
+    c.fillStyle = og; c.fillRect(0, 76, DW, 36);
+    c.fillStyle = "rgba(255,255,255,.6)"; c.fillRect(0, 76, DW, 1.5);
+    for (let i = 0; i < 22; i++) { const x = ((i * 47 - T * 14) % DW + DW) % DW, y = 82 + (i % 4) * 7; c.fillStyle = `rgba(255,255,255,${0.25 + 0.35 * Math.abs(Math.sin(T * 3 + i))})`; c.fillRect(x, y, 9 + (i % 3) * 4, 1.4); }
+    glow(c, 470, 84, 50, "rgba(255,245,200,.35)");
+    // sailboat far out
+    const sbx = ((380 + T * 6) % (DW + 60)) - 30;
+    c.fillStyle = "#fff"; c.beginPath(); c.moveTo(sbx, 86); c.lineTo(sbx, 70); c.lineTo(sbx + 9, 85); c.fill();
+    c.fillStyle = HC.red; c.beginPath(); c.moveTo(sbx - 1.5, 86); c.lineTo(sbx - 1.5, 74); c.lineTo(sbx - 8, 85); c.fill();
+    c.fillStyle = "#13213f"; c.fillRect(sbx - 10, 86, 22, 3);
+    // beach with surf line
+    const bg = c.createLinearGradient(0, 108, 0, 130); bg.addColorStop(0, "#ffe7a3"); bg.addColorStop(1, "#f2cf7a");
+    c.fillStyle = bg; c.beginPath(); c.moveTo(0, 112); for (let x = 0; x <= DW; x += 20) c.lineTo(x, 110 + Math.sin(x * 0.05 + T * 1.5) * 1.5); c.lineTo(DW, 132); c.lineTo(0, 132); c.fill();
+    c.strokeStyle = "rgba(255,255,255,.9)"; c.lineWidth = 2; c.beginPath(); for (let x = 0; x <= DW; x += 20) c.lineTo(x, 110 + Math.sin(x * 0.05 + T * 1.5) * 1.5); c.stroke();
+    // beach ball
+    c.save(); c.translate(500, 124); c.rotate(T * 2);
+    [HC.red, HC.yellow, HC.blue, HC.green].forEach((col, i) => { c.fillStyle = col; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 6, i * TAU / 4, (i + 1) * TAU / 4); c.fill(); });
+    c.restore();
+    // palm trees along the beach scroll by (behind the letters)
+    for (let i = 0; i < 3; i++) {
+      const px = ((DW + 80) - ((T * speed * 0.7 + i * 220) % (DW + 160)));
+      palm(c, px, 128, 0.7, T);
+    }
+    // HUGHGLE as sandcastle letters on the beach (sand caps + tiny flags)
+    sceneWord(c, T, 124, 44, (cx, cy, w, i) => {
+      c.fillStyle = "#f6d98a"; c.beginPath(); c.ellipse(cx, cy + 2, w * 0.42, 4.5, 0, 0, TAU); c.fill();
+      c.fillStyle = "#e8c66a"; for (let k = -1; k <= 1; k++) { c.fillRect(cx + k * w * 0.22 - 2.5, cy - 4, 5, 5); }
+      if (i === 0 || i === 3 || i === 5) { c.strokeStyle = "#555"; c.lineWidth = 1; c.beginPath(); c.moveTo(cx, cy - 4); c.lineTo(cx, cy - 16); c.stroke(); c.fillStyle = LCOLS[i]; c.beginPath(); c.moveTo(cx, cy - 16); c.lineTo(cx + 9, cy - 13 + Math.sin(T * 8 + i) * 1.5); c.lineTo(cx, cy - 10); c.fill(); }
+    });
+    // road
+    const rg = c.createLinearGradient(0, 132, 0, 196); rg.addColorStop(0, "#5f6672"); rg.addColorStop(1, "#3c424d");
+    c.fillStyle = "#c9cdd3"; c.fillRect(0, 130, DW, 4);
+    c.fillStyle = rg; c.fillRect(0, 134, DW, 60);
+    c.fillStyle = "#fff"; c.fillRect(0, 136, DW, 2); c.fillRect(0, 189, DW, 2);
+    const off = (T * speed) % 60;
+    c.fillStyle = HC.yellow; for (let x = -off; x < DW; x += 60) { rr(c, x, 161, 32, 4, 2); c.fill(); }
+    // asphalt specks for texture
+    c.fillStyle = "rgba(255,255,255,.08)"; for (let i = 0; i < 40; i++) { const x = ((i * 53 - T * speed) % DW + DW) % DW; c.fillRect(x, 140 + (i * 17) % 46, 2, 1); }
+    // grass verge in front
+    c.fillStyle = "#43a047"; c.fillRect(0, 194, DW, 16);
+    c.fillStyle = "#2e7d32"; for (let i = 0; i < 60; i++) { const x = ((i * 11 - T * speed * 1.3) % DW + DW) % DW; c.beginPath(); c.moveTo(x, 196); c.lineTo(x + 2, 190); c.lineTo(x + 4, 196); c.fill(); }
+    // road sign passing by
+    const sx = ((DW + 60) - (T * speed * 1.0) % (DW + 400));
+    c.save(); c.translate(sx, 130);
+    c.fillStyle = "#777"; c.fillRect(-1.5, -30, 3, 30);
+    c.fillStyle = "#1e8e3e"; rr(c, -34, -46, 68, 20, 3); c.fill(); c.strokeStyle = "#fff"; c.lineWidth = 1.5; rr(c, -32, -44, 64, 16, 2); c.stroke();
+    c.fillStyle = "#fff"; c.font = "bold 9px Arial"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("HUGH BEACH →", 0, -35.5);
+    c.restore();
+    // ---------- the convertible ----------
+    const carX = 210, bob = Math.sin(T * 14) * 0.8 + Math.sin(T * 5) * 0.6, carY = 178 + bob;
+    // exhaust puffs
+    if (Math.random() < 0.4) puffs.push({ x: carX - 80, y: carY - 2, r: 2, a: 0.4 });
+    for (const q of puffs) { q.x -= speed * dt * 1.2; q.y -= 6 * dt; q.r += dt * 6; q.a -= dt * 0.9; }
+    while (puffs.length && puffs[0].a <= 0) puffs.shift();
+    for (const q of puffs) { c.fillStyle = `rgba(230,230,235,${Math.max(0, q.a)})`; c.beginPath(); c.arc(q.x, q.y, q.r, 0, TAU); c.fill(); }
+    // speed lines
+    c.strokeStyle = "rgba(255,255,255,.7)"; c.lineWidth = 1.5; c.lineCap = "round";
+    for (let i = 0; i < 4; i++) { const lx = carX - 92 - ((T * 240 + i * 37) % 60); c.beginPath(); c.moveTo(lx, carY - 26 + i * 7); c.lineTo(lx - 18, carY - 26 + i * 7); c.stroke(); }
+    c.fillStyle = "rgba(0,0,0,.25)"; c.beginPath(); c.ellipse(carX, 194, 78, 5, 0, 0, TAU); c.fill();
+    c.save(); c.translate(carX, carY + 4); c.scale(1.22, 1.22);
+    // surfboard sticking out the back
+    c.save(); c.translate(-30, -26); c.rotate(-0.35);
+    c.fillStyle = "#13213f"; c.beginPath(); c.ellipse(0, 0, 30, 6.5, 0, 0, TAU); c.fill();
+    const sbg = c.createLinearGradient(-28, 0, 28, 0); [HC.blue, HC.red, HC.yellow, HC.green].forEach((col, i) => sbg.addColorStop(i / 3, col));
+    c.fillStyle = sbg; c.beginPath(); c.ellipse(0, 0, 28.5, 5, 0, 0, TAU); c.fill();
+    c.fillStyle = "#fff"; c.fillRect(-26, -0.6, 52, 1.2);
+    c.restore();
+    // body
+    const body = () => { c.beginPath(); c.moveTo(-60, -6); c.quadraticCurveTo(-62, -22, -46, -24); c.lineTo(-12, -24); c.lineTo(8, -22); c.lineTo(30, -22); c.quadraticCurveTo(56, -20, 62, -10); c.quadraticCurveTo(64, -2, 58, 0); c.lineTo(-56, 0); c.quadraticCurveTo(-61, -1, -60, -6); c.closePath(); };
+    c.fillStyle = "#13213f"; c.save(); c.translate(0, 1); c.scale(1.03, 1.08); body(); c.fill(); c.restore();
+    const cg = c.createLinearGradient(0, -24, 0, 0); cg.addColorStop(0, "#ff7b6b"); cg.addColorStop(0.5, HC.red); cg.addColorStop(1, "#a52019");
+    c.fillStyle = cg; body(); c.fill();
+    // Hughgle racing stripes
+    [HC.blue, HC.yellow, HC.green].forEach((col, i) => { c.fillStyle = col; c.fillRect(-56, -14 + i * 3, 114, 2.2); });
+    c.fillStyle = "rgba(255,255,255,.35)"; c.beginPath(); c.ellipse(16, -20, 34, 2, 0, 0, TAU); c.fill();
+    // door logo
+    c.fillStyle = "#fff"; c.beginPath(); c.arc(-6, -8, 5, 0, TAU); c.fill(); c.fillStyle = HC.red; c.font = "bold 7px Arial"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("H", -6, -7.6);
+    // headlight + taillight + bumpers
+    c.fillStyle = "#fff6c4"; c.beginPath(); c.ellipse(60, -12, 3, 4, 0, 0, TAU); c.fill(); glow(c, 72, -10, 20, "rgba(255,250,200,.5)");
+    c.fillStyle = "#ff1744"; rr(c, -61, -16, 4, 6, 1.5); c.fill();
+    c.fillStyle = "#cfd8dc"; rr(c, 50, -3, 14, 4, 2); c.fill(); rr(c, -64, -3, 12, 4, 2); c.fill();
+    // windshield
+    c.strokeStyle = "#13213f"; c.lineWidth = 2; c.fillStyle = "rgba(190,230,255,.75)";
+    c.beginPath(); c.moveTo(18, -22); c.lineTo(10, -38); c.lineTo(14, -38); c.lineTo(24, -22); c.closePath(); c.fill(); c.stroke();
+    // driver: cap, sunglasses, scarf blowing back, arm on the wheel
+    c.fillStyle = "#13213f"; c.beginPath(); c.arc(-2, -34, 10, 0, TAU); c.fill();
+    c.fillStyle = "#f2c19b"; c.beginPath(); c.arc(-2, -34, 8.6, 0, TAU); c.fill();
+    c.fillStyle = HC.blue; c.beginPath(); c.arc(-3, -37, 9, Math.PI, TAU); c.fill(); c.fillRect(-3, -38.5, 15, 3);
+    c.fillStyle = HC.yellow; c.beginPath(); c.arc(-3, -46, 2.4, 0, TAU); c.fill();
+    c.fillStyle = "#111"; rr(c, 1, -36, 9, 4, 1.5); c.fill(); c.fillStyle = "rgba(255,255,255,.6)"; c.fillRect(3, -35.4, 2, 1);
+    c.strokeStyle = "#8a4b2c"; c.lineWidth = 1.2; c.beginPath(); c.arc(4, -29.5, 2.4, 0.1, Math.PI - 0.5); c.stroke();
+    c.strokeStyle = HC.red; c.lineWidth = 4; c.lineCap = "round";
+    c.beginPath(); c.moveTo(-4, -26); c.quadraticCurveTo(-18, -26 + Math.sin(T * 18) * 2, -30, -30 + Math.sin(T * 18 + 1) * 3); c.stroke();
+    c.fillStyle = HC.blue; rr(c, -12, -26, 18, 6, 3); c.fill();
+    c.strokeStyle = "#13213f"; c.lineWidth = 4.5; c.beginPath(); c.moveTo(0, -24); c.lineTo(10, -26); c.stroke();
+    c.strokeStyle = HC.blue; c.lineWidth = 3; c.beginPath(); c.moveTo(0, -24); c.lineTo(10, -26); c.stroke();
+    c.strokeStyle = "#333"; c.lineWidth = 2; c.beginPath(); c.moveTo(12, -30); c.lineTo(10, -22); c.stroke();
+    // passenger: a happy dog with ears flapping!
+    c.fillStyle = "#13213f"; c.beginPath(); c.arc(-30, -30, 8.5, 0, TAU); c.fill();
+    c.fillStyle = "#d9a066"; c.beginPath(); c.arc(-30, -30, 7.3, 0, TAU); c.fill();
+    c.fillStyle = "#f3d2a2"; c.beginPath(); c.ellipse(-24, -27.5, 5, 3.5, 0, 0, TAU); c.fill();
+    c.fillStyle = "#111"; c.beginPath(); c.arc(-20, -28.5, 1.6, 0, TAU); c.fill(); c.beginPath(); c.arc(-27, -32, 1.2, 0, TAU); c.fill();
+    c.fillStyle = "#ff6f91"; c.beginPath(); c.ellipse(-22, -23.5, 1.8, 2.8, 0.3, 0, TAU); c.fill();
+    c.fillStyle = "#a86b3c"; c.save(); c.translate(-34, -36); c.rotate(-1.2 + Math.sin(T * 16) * 0.35); c.beginPath(); c.ellipse(-5, 0, 7, 3, 0, 0, TAU); c.fill(); c.restore();
+    // wheels with spinning rims
+    [[-36, 0], [38, 0]].forEach(([wx, wy]) => {
+      c.save(); c.translate(wx, wy);
+      c.fillStyle = "#13213f"; c.beginPath(); c.arc(0, 0, 12.5, 0, TAU); c.fill();
+      c.fillStyle = "#222"; c.beginPath(); c.arc(0, 0, 11, 0, TAU); c.fill();
+      c.fillStyle = "#cfd8dc"; c.beginPath(); c.arc(0, 0, 6, 0, TAU); c.fill();
+      c.rotate(T * speed / 11);
+      c.strokeStyle = "#90a4ae"; c.lineWidth = 1.6; for (let k = 0; k < 5; k++) { c.rotate(TAU / 5); c.beginPath(); c.moveTo(0, 0); c.lineTo(0, 5.5); c.stroke(); }
+      c.fillStyle = HC.red; c.beginPath(); c.arc(0, 0, 1.8, 0, TAU); c.fill();
+      c.restore();
+    });
+    c.restore();
+    // little roadside flowers zipping past in front
+    for (let i = 0; i < 14; i++) { const fx = ((i * 41 - T * speed * 1.3) % DW + DW) % DW; c.fillStyle = LCOLS[i % 7]; c.beginPath(); c.arc(fx, 201 + (i % 3) * 3, 2.4, 0, TAU); c.fill(); c.fillStyle = "#fff"; c.beginPath(); c.arc(fx, 201 + (i % 3) * 3, 0.9, 0, TAU); c.fill(); }
+    soonBadge(c, T);
+  }
+
+  // ======================= FALL: hockey on a pond =======================
+  const fallC = setup("doodleFall");
+  const leaves = Array.from({ length: 30 }, () => ({ x: R(0, DW), y: R(-DH, DH), r: R(0, TAU), v: R(20, 45), s: R(5, 9), c: ["#e8710a", "#d93025", "#f9ab00", "#b06000", "#c5221f"][Math.floor(R(0, 5))] }));
+  const sprays = [];
+  const hockeyKit = {
+    jersey: HC.red, jerseyDark: "#b3261e", jerseyLight: "#ff8a80", sleeve: HC.red, sleeveDark: "#b3261e",
+    pants: "#1d2b4f", pantsDark: "#13213f", glove: "#1d2b4f", pads: false,
+    foot(c, x, y, a, back) {
+      c.save(); c.translate(x, y);
+      c.fillStyle = "#13213f"; rr(c, -6, -5, 14, 7, 3); c.fill();
+      c.fillStyle = back ? "#333" : "#1b1b1b"; rr(c, -5, -4, 12, 5, 2); c.fill();
+      c.fillStyle = "#cfd8dc"; c.fillRect(-6, 2, 16, 2); c.fillStyle = "#fff"; c.fillRect(-6, 2, 16, 0.8);
+      c.restore();
+    },
+    head(c, x, y) {
+      const g = c.createRadialGradient(x - 3, y - 6, 1, x, y - 2, 12); g.addColorStop(0, "#9fbfff"); g.addColorStop(1, "#1a5fd6");
+      c.fillStyle = "#13213f"; c.beginPath(); c.arc(x - 1, y - 1, 11.2, Math.PI * 0.85, TAU * 1.01); c.fill();
+      c.fillStyle = g; c.beginPath(); c.arc(x - 1, y - 1, 10, Math.PI * 0.88, TAU * 1.0); c.fill();
+      c.fillStyle = "rgba(200,235,255,.6)"; c.fillRect(x + 2, y - 4, 8, 4);
+      c.fillStyle = HC.yellow; c.fillRect(x - 9, y - 4, 4, 3);
+    },
+  };
+  function drawFall(T, dt) {
+    const c = fallC;
+    sky(c, [[0, "#ff8a5c"], [0.45, "#ffc48a"], [1, "#ffe7cc"]]);
+    glow(c, 92, 60, 100, "rgba(255,240,200,.85)");
+    c.fillStyle = "#fff3d6"; c.beginPath(); c.arc(92, 60, 22, 0, TAU); c.fill();
+    // birds in V
+    c.strokeStyle = "rgba(80,40,30,.6)"; c.lineWidth = 1.5;
+    for (let i = 0; i < 5; i++) { const x = ((T * 20 + 300) % (DW + 100)) - 50 - Math.abs(i - 2) * 10, y = 30 + i * 4 * (i < 3 ? 1 : 1) - (i > 2 ? (i - 2) * 8 : 0); const f = Math.sin(T * 6 + i) * 2; c.beginPath(); c.moveTo(x - 5, y - f); c.lineTo(x, y); c.lineTo(x + 5, y - f); c.stroke(); }
+    // layered hills
+    c.fillStyle = "#d9905a"; c.beginPath(); c.moveTo(0, 108); c.quadraticCurveTo(130, 66, 270, 100); c.quadraticCurveTo(410, 70, 540, 96); c.lineTo(540, 210); c.lineTo(0, 210); c.fill();
+    // far tree clusters
+    for (let i = 0; i < 18; i++) { const x = i * 32 + 6, y = 100 - Math.sin(i * 0.7) * 10; c.fillStyle = ["#c5221f", "#e8710a", "#f9ab00", "#b06000"][i % 4]; c.globalAlpha = 0.7; c.beginPath(); c.arc(x, y, 12, 0, TAU); c.fill(); c.globalAlpha = 1; }
+    // red barn
+    c.save(); c.translate(492, 104);
+    c.fillStyle = "#a12a1d"; c.fillRect(-22, -22, 44, 26);
+    c.fillStyle = "#7d1d14"; c.beginPath(); c.moveTo(-26, -20); c.lineTo(0, -38); c.lineTo(26, -20); c.fill();
+    c.strokeStyle = "#fff"; c.lineWidth = 2; c.strokeRect(-8, -12, 16, 16); c.beginPath(); c.moveTo(-8, -12); c.lineTo(8, 4); c.moveTo(8, -12); c.lineTo(-8, 4); c.stroke();
+    c.restore();
+    c.fillStyle = "#c98a4e"; c.fillRect(0, 118, DW, 92);
+    // Hughgle letters with leaf piles on top + pumpkins at the base
+    sceneWord(c, T, 82, 38, (cx, cy, w, i) => {
+      for (let k = 0; k < 7; k++) { c.fillStyle = ["#e8710a", "#d93025", "#f9ab00"][(k + i) % 3]; c.beginPath(); c.ellipse(cx + (k - 3) * w * 0.12, cy + Math.sin(k * 2) * 1.5, 4, 2.6, k, 0, TAU); c.fill(); }
+    });
+    // close autumn trees (detailed)
+    [[30, 126, 1.15], [520, 128, 1.05]].forEach(([x, y, s]) => {
+      c.save(); c.translate(x, y); c.scale(s, s);
+      c.fillStyle = "#5a3520"; c.beginPath(); c.moveTo(-5, 14); c.lineTo(-3, -24); c.lineTo(3, -24); c.lineTo(5, 14); c.fill();
+      [["#b3261e", -14, -32, 15], ["#e8710a", 12, -34, 16], ["#f9ab00", 0, -46, 15], ["#d93025", -2, -28, 13], ["#f29900", 16, -22, 10]].forEach(([col, a, b, r]) => { c.fillStyle = col; c.beginPath(); c.arc(a, b, r, 0, TAU); c.fill(); });
+      c.fillStyle = "rgba(255,255,255,.25)"; c.beginPath(); c.arc(-6, -48, 6, 0, TAU); c.fill();
+      c.restore();
+    });
+    // pond rink: wooden boards, ice gradient, reflections
+    c.fillStyle = "#8b5a2b"; c.beginPath(); c.ellipse(270, 172, 256, 46, 0, 0, TAU); c.fill();
+    const ig = c.createLinearGradient(0, 130, 0, 215); ig.addColorStop(0, "#f2fbff"); ig.addColorStop(1, "#b9e2f7");
+    c.fillStyle = ig; c.beginPath(); c.ellipse(270, 172, 248, 41, 0, 0, TAU); c.fill();
+    c.save(); c.beginPath(); c.ellipse(270, 172, 248, 41, 0, 0, TAU); c.clip();
+    c.fillStyle = "rgba(255,140,80,.18)"; c.fillRect(0, 130, DW, 20);
+    c.strokeStyle = "rgba(255,255,255,.9)"; c.lineWidth = 1.5;
+    for (let i = 0; i < 8; i++) { c.beginPath(); c.moveTo(40 + i * 64, 158 + (i % 3) * 12); c.lineTo(84 + i * 64, 155 + (i % 3) * 12); c.stroke(); }
+    c.strokeStyle = "rgba(234,67,53,.6)"; c.lineWidth = 3; c.beginPath(); c.moveTo(270, 128); c.lineTo(270, 216); c.stroke();
+    c.strokeStyle = "rgba(66,133,244,.7)"; c.lineWidth = 2.5; c.beginPath(); c.ellipse(270, 172, 28, 10, 0, 0, TAU); c.stroke();
+    c.fillStyle = "rgba(66,133,244,.5)"; c.fillRect(150, 128, 3, 90); c.fillRect(388, 128, 3, 90);
+    c.restore();
+    // goal with mesh + goal lamp
+    const gx = 462, gy = 176;
+    c.fillStyle = "rgba(0,0,0,.15)"; c.beginPath(); c.ellipse(gx + 14, gy + 2, 22, 4, 0, 0, TAU); c.fill();
+    c.fillStyle = "rgba(255,255,255,.35)"; c.beginPath(); c.moveTo(gx, gy); c.lineTo(gx, gy - 30); c.lineTo(gx + 22, gy - 26); c.lineTo(gx + 30, gy); c.closePath(); c.fill();
+    c.strokeStyle = "rgba(255,255,255,.95)"; c.lineWidth = 0.8;
+    for (let i = 1; i < 6; i++) { c.beginPath(); c.moveTo(gx + i * 5, gy - 30 + i * 0.8); c.lineTo(gx + i * 5.6, gy); c.stroke(); c.beginPath(); c.moveTo(gx, gy - i * 5); c.lineTo(gx + 22 + i * 1.4, gy - 26 + i * 4.3); c.stroke(); }
+    c.strokeStyle = "#7d1d14"; c.lineWidth = 5; c.lineCap = "round"; c.beginPath(); c.moveTo(gx, gy); c.lineTo(gx, gy - 30); c.lineTo(gx + 22, gy - 26); c.stroke();
+    c.strokeStyle = HC.red; c.lineWidth = 3; c.beginPath(); c.moveTo(gx, gy); c.lineTo(gx, gy - 30); c.lineTo(gx + 22, gy - 26); c.stroke();
+    // player skates in and slaps the puck
+    const Pd = 3, u = (T % Pd) / Pd;
+    const px = 130 + Math.min(u, 0.45) / 0.45 * 170;
+    const glide = Math.sin(T * 8);
+    const wind = u > 0.32 && u < 0.42 ? (u - 0.32) / 0.1 : 0, hit = u >= 0.42 && u < 0.52 ? 1 - (u - 0.42) / 0.1 : 0;
+    // ice spray when stopping after the shot
+    if (u > 0.44 && u < 0.5 && Math.random() < 0.9) sprays.push({ x: px + 6, y: 178, vx: R(10, 80), vy: -R(20, 70), a: 1 });
+    for (const q of sprays) { q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 160 * dt; q.a -= dt * 2; }
+    while (sprays.length && sprays[0].a <= 0) sprays.shift();
+    c.fillStyle = "rgba(0,0,0,.18)"; c.beginPath(); c.ellipse(px + 4, 182, 22, 4, 0, 0, TAU); c.fill();
+    // reflection
+    c.save(); c.globalAlpha = 0.18; c.translate(0, 364); c.scale(1, -1);
+    hero(c, px, 182, 0.95, { lHip: -0.4 - glide * 0.3, lKnee: 0.6, rHip: 0.35 + glide * 0.3, rKnee: 0.5, lSh: 0.6, lEl: -0.8, rSh: -0.5, rEl: -0.8, lean: 0.3 }, hockeyKit);
+    c.restore();
+    const H = hero(c, px, 182, 0.95, {
+      lHip: -0.4 - glide * 0.3, lKnee: 0.6, rHip: 0.35 + glide * 0.3, rKnee: 0.5,
+      lSh: 0.6 - wind * 1.6 + hit * 0.8, lEl: -0.8, rSh: -0.5 - wind * 1.6 + hit * 1.2, rEl: -0.8, lean: 0.3,
+    }, hockeyKit);
+    // stick from the hands down to the ice (blade lifts back for the wind-up)
+    const cs = Math.cos(0.3), sn = Math.sin(0.3), lx = H.hand.fx, ly = H.hand.fy;
+    const hx = px + (lx * cs - ly * sn) * 0.95, hy = 182 + (lx * sn + ly * cs) * 0.95;
+    const up = Math.max(wind, hit * 0.4);
+    const bxS = lerp(px + 30, px - 10, up), byS = lerp(180, 120, up);
+    const dx = bxS - hx, dy = byS - hy, L = Math.hypot(dx, dy) || 1;
+    c.lineCap = "round";
+    c.strokeStyle = "#13213f"; c.lineWidth = 5; c.beginPath(); c.moveTo(hx, hy); c.lineTo(bxS, byS); c.lineTo(bxS + 11 * (up > 0.5 ? -0.5 : 1), byS + (up > 0.5 ? -8 : 2)); c.stroke();
+    c.strokeStyle = "#c68642"; c.lineWidth = 3; c.beginPath(); c.moveTo(hx, hy); c.lineTo(bxS, byS); c.lineTo(bxS + 11 * (up > 0.5 ? -0.5 : 1), byS + (up > 0.5 ? -8 : 2)); c.stroke();
+    c.strokeStyle = "#fff"; c.lineWidth = 3; c.beginPath(); c.moveTo(bxS - dx / L * 4, byS - dy / L * 4); c.lineTo(bxS, byS); c.stroke();
+    for (const q of sprays) { c.fillStyle = `rgba(255,255,255,${Math.max(0, q.a)})`; c.beginPath(); c.arc(q.x, q.y, 2, 0, TAU); c.fill(); }
+    // puck + speed streak
+    let puckX, puckY;
+    if (u < 0.44) { puckX = px + 32; puckY = 180; }
+    else {
+      const k = Math.min(1, (u - 0.44) / 0.18); puckX = lerp(px + 32, gx + 14, k); puckY = 180 - Math.sin(k * Math.PI) * 12 - k * 8;
+      if (k < 1) { const sg = c.createLinearGradient(puckX - 60, 0, puckX, 0); sg.addColorStop(0, "rgba(255,255,255,0)"); sg.addColorStop(1, "rgba(255,255,255,.9)"); c.fillStyle = sg; c.fillRect(puckX - 60, puckY - 2, 60, 4); }
+    }
+    c.fillStyle = "#000"; c.beginPath(); c.ellipse(puckX, puckY + 1.5, 7.5, 3.6, 0, 0, TAU); c.fill();
+    c.fillStyle = "#2b2b2b"; c.beginPath(); c.ellipse(puckX, puckY, 7.5, 3.4, 0, 0, TAU); c.fill();
+    // GOAL! + red lamp flash
+    if (u > 0.62 && u < 0.95) {
+      const a = 1 - (u - 0.62) / 0.33;
+      glow(c, gx + 12, gy - 44, 50, `rgba(255,60,40,${0.6 * a * (0.6 + 0.4 * Math.sin(T * 30))})`);
+      c.save(); c.globalAlpha = a; c.translate(370, 112); c.scale(0.9 + (1 - a) * 0.3, 0.9 + (1 - a) * 0.3);
+      c.font = "900 32px 'Arial Black', Arial"; c.textAlign = "center"; c.lineJoin = "round";
+      c.lineWidth = 8; c.strokeStyle = "#13213f"; c.strokeText("GOAL!", 0, 0);
+      c.lineWidth = 4; c.strokeStyle = "#fff"; c.strokeText("GOAL!", 0, 0);
+      c.fillStyle = HC.red; c.fillText("GOAL!", 0, 0);
+      c.restore();
+    }
+    c.fillStyle = "#c5221f"; c.beginPath(); c.arc(gx + 12, gy - 40, 4, Math.PI, TAU); c.fill(); c.fillStyle = "#555"; c.fillRect(gx + 10, gy - 40, 4, 10);
+    // falling leaves (leaf-shaped with vein)
+    for (const l of leaves) {
+      l.y += l.v * dt; l.x += Math.sin(T * 2 + l.r) * 22 * dt; l.r += dt * 2;
+      if (l.y > DH + 10) { l.y = -10; l.x = R(0, DW); }
+      c.save(); c.translate(l.x, l.y); c.rotate(l.r); c.scale(1, Math.abs(Math.cos(l.r)) * 0.7 + 0.3);
+      c.fillStyle = l.c; c.beginPath(); c.moveTo(-l.s, 0); c.quadraticCurveTo(0, -l.s * 0.7, l.s, 0); c.quadraticCurveTo(0, l.s * 0.7, -l.s, 0); c.fill();
+      c.strokeStyle = "rgba(90,40,10,.5)"; c.lineWidth = 0.8; c.beginPath(); c.moveTo(-l.s, 0); c.lineTo(l.s, 0); c.stroke();
+      c.restore();
+    }
+    soonBadge(c, T);
+  }
+
+  let last = performance.now(), T = 0;
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
+    try {
+      if (springC) drawSpring(T, dt);
+      if (sumC) drawSummer(T, dt);
+      if (fallC) drawFall(T, dt);
+    } catch (e) { console.error(e); }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
 })();
 </script>
 <script>
@@ -2849,7 +3566,7 @@ const SkiGame = (() => {
   requestAnimationFrame(frame);
   cv.addEventListener("mouseenter", () => hover = true);
   cv.addEventListener("mouseleave", () => hover = false);
-  cv.addEventListener("click", () => SkiGame.open());
+
 })();
 </script>
 </body>
