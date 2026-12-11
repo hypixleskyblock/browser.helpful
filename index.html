@@ -321,7 +321,7 @@
     <div class="dpg-card summer playable" onclick="RaceGame.open()">
       <div class="dpg-label">☀ Summer <span>• Racing</span> <em>▶ PLAY</em></div>
       <canvas id="doodleSummer"></canvas>
-      <p>2 laps, 5 rivals, item boxes &amp; drift boosts. Win the Hughgle Grand Prix!</p>
+      <p>WASD to drive, SPACE to drift, E for items. 2 laps vs 5 rivals!</p>
     </div>
     <div class="dpg-card fall" onclick="toast('🍂 Fall hockey is coming soon!')">
       <div class="dpg-label">🍂 Fall <span>• Hockey</span></div>
@@ -1174,12 +1174,12 @@ const RaceGame = (() => {
 
   // ------------------------------------------------------------ input
   const KEYMAP = { ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right",
-    ShiftLeft: "drift", ShiftRight: "drift", KeyZ: "drift", Space: "item", KeyX: "item", Enter: "enter", Escape: "esc", KeyP: "pause", KeyM: "mute" };
+    Space: "drift", ShiftLeft: "drift", ShiftRight: "drift", KeyE: "item", KeyQ: "item", KeyX: "item", Enter: "enter", Escape: "esc", KeyP: "pause", KeyM: "mute" };
   function onKey(e, down) {
     if (!running) return;
     const k = KEYMAP[e.code];
     if (!k) return;
-    if (["up", "down", "left", "right", "item"].includes(k)) e.preventDefault();
+    if (["up", "down", "left", "right", "item", "drift"].includes(k)) e.preventDefault();
     if (e.repeat) return;
     if (down && !keys[k]) press(k);
     if (!down && keys[k] && k === "drift") releaseDrift(S.player);
@@ -1188,7 +1188,7 @@ const RaceGame = (() => {
   function press(k) {
     if (k === "esc") return close();
     if (k === "mute") { muted = !muted; const b = document.getElementById("raceMute"); if (b) b.textContent = muted ? "🔇" : "🔊"; if (muted) stopEngine(); else if (S.mode === "race") startEngine(); return; }
-    if (S.mode === "title" || (S.over && S.overT > 1.2)) { if (k === "item" || k === "enter" || k === "up") startRace(); return; }
+    if (S.mode === "title" || (S.over && S.overT > 1.2)) { if (k === "drift" || k === "item" || k === "enter" || k === "up") startRace(); return; }
     if (k === "pause" && S.mode === "race" && !S.over) { S.paused = !S.paused; return; }
     if (k === "item") useItem(S.player);
     if (k === "drift") tryDrift(S.player, steerInput());
@@ -1236,7 +1236,7 @@ const RaceGame = (() => {
       steer = steerInput();
       if (keys.drift && !k.drift) tryDrift(k, steer);
     }
-    k.steer = lerp(k.steer, steer, Math.min(1, dt * 12));
+    k.steer = lerp(k.steer, steer, Math.min(1, dt * (k.ai ? 12 : 6.5)));
     if (k.hop > 0) k.hop -= dt;
 
     // --- timers
@@ -1272,7 +1272,7 @@ const RaceGame = (() => {
       if (k.v > maxV) k.v = Math.max(maxV, k.v - 520 * dt);
       if (k.v < -170) k.v = -170;
       // steering: needs speed, drifting tightens the turn
-      let turn = k.steer * 2.5 * clamp(Math.abs(k.v) / 220, 0, 1) * Math.sign(k.v || 1);
+      let turn = k.steer * (k.ai ? 2.5 : 2.3) * clamp(Math.abs(k.v) / 220, 0, 1) * Math.sign(k.v || 1);
       if (k.drift) {
         turn = (k.drift * 1.25 + k.steer * 0.95) * 2.1 * clamp(k.v / 300, 0.5, 1);
         k.driftT += dt;
@@ -1968,7 +1968,7 @@ const RaceGame = (() => {
     ctx.restore();
     if (p.item && p.roulette <= 0) {
       if (p.itemCount > 1) txt(`×${p.itemCount}`, ix + 74, iy + 74, 16, "#fff", "right", 4);
-      txt("SPACE", ix + 39, iy + 96, 12, "#fff", "center", 4, "900");
+      txt("press E", ix + 39, iy + 96, 12, "#fff", "center", 4, "900");
     }
     // speed + drift charge
     txt(`${Math.round(Math.abs(p.v) / 3.3)} km/h`, 22, H - 30, 22, "#fff", "left", 5);
@@ -1992,7 +1992,7 @@ const RaceGame = (() => {
         if (on) { const g = ctx.createRadialGradient(lx + 30 + i * 45, ly + 25, 0, lx + 30 + i * 45, ly + 25, 30); g.addColorStop(0, "rgba(255,80,80,.6)"); g.addColorStop(1, "rgba(255,80,80,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(lx + 30 + i * 45, ly + 25, 30, 0, TAU); ctx.fill(); }
       }
       if (n <= 3 && n >= 1) { const f = S.countdown - Math.floor(S.countdown); ctx.save(); ctx.translate(W / 2, H * 0.42); ctx.scale(1 + f * 0.5, 1 + f * 0.5); txt(String(n), 0, 0, 96, "#fff", "center", 12); ctx.restore(); }
-      txt("HOLD ↑ at the right moment for a ROCKET START!", W / 2, H * 0.42 + 70, 15, "#fff", "center", 4, "700");
+      txt("HOLD W right as the 1 shows for a ROCKET START!", W / 2, H * 0.42 + 70, 15, "#fff", "center", 4, "700");
     }
     // popups
     S.popups.forEach((pp, i) => {
@@ -2004,7 +2004,7 @@ const RaceGame = (() => {
       ctx.restore();
     });
     // controls hint at the start
-    if (S.raceT < 6 && S.started) { ctx.globalAlpha = clamp(6 - S.raceT, 0, 1); txt("↑ gas  •  ← → steer  •  SHIFT drift (hold for mini-turbo!)  •  SPACE use item", W / 2, H - 22, 15, "#fff", "center", 4, "700"); ctx.globalAlpha = 1; }
+    if (S.raceT < 6 && S.started) { ctx.globalAlpha = clamp(6 - S.raceT, 0, 1); txt("W gas  •  A D steer  •  S brake  •  SPACE drift (hold for mini-turbo!)  •  E use item", W / 2, H - 22, 15, "#fff", "center", 4, "700"); ctx.globalAlpha = 1; }
     if (S.paused) { ctx.fillStyle = "rgba(0,10,40,.45)"; ctx.fillRect(0, 0, W, H); txt("PAUSED", W / 2, H / 2, 50, "#fff", "center", 8); txt("press P", W / 2, H / 2 + 34, 18, "#fff", "center", 4); }
     // fireworks
     ctx.save(); ctx.globalCompositeOperation = "lighter";
@@ -2037,7 +2037,7 @@ const RaceGame = (() => {
       drawKart(ctx, k, 1.05);
       ctx.font = "bold 10px Arial"; ctx.fillStyle = i === 0 ? HC.red : "#5f6368"; ctx.textAlign = "center"; ctx.fillText(r.name, k.x, py + 222);
     });
-    const rows = [["↑ / W", "Gas  (↓ brake)"], ["← →", "Steer"], ["SHIFT", "Drift — hold for a mini-turbo boost!"], ["SPACE", "Use your item"], ["? boxes", "Bananas, shells, turbos, stars & bolts"]];
+    const rows = [["W", "Gas  (S = brake)"], ["A  D", "Steer"], ["SPACE", "Drift — hold for a mini-turbo boost!"], ["E", "Use your item"], ["? boxes", "Bananas, shells, turbos, stars & bolts"]];
     rows.forEach(([k, v], i) => {
       ctx.font = "bold 14px Arial"; ctx.fillStyle = "#1a73e8"; ctx.textAlign = "right"; ctx.fillText(k, W / 2 - 18, py + 254 + i * 22);
       ctx.font = "14px Arial"; ctx.fillStyle = "#3c4043"; ctx.textAlign = "left"; ctx.fillText(v, W / 2 - 4, py + 254 + i * 22);
