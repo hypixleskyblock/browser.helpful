@@ -957,6 +957,17 @@ const RaceGame = (() => {
   let muted = false, audio = null, engine = null;
   let bestTime = 0;
   try { bestTime = +localStorage.getItem("hughgleGPBest") || 0; } catch (e) {}
+  const CC = [
+    { name: "50cc", mul: 0.84, skill: [0.86, 0.93] },
+    { name: "100cc", mul: 1.0, skill: [0.93, 0.99] },
+    { name: "150cc", mul: 1.15, skill: [0.97, 1.02] },
+  ];
+  const POINTS = [15, 12, 10, 8, 7, 6];
+  const MENU = { row: 0, mode: 0, track: 0, cc: 1 };
+  let CUP = null; // { race, points:{name:pts}, last:{name:gain} }
+  let trophies = {};
+  try { trophies = JSON.parse(localStorage.getItem("hughgleGPTrophies") || "{}"); } catch (e) {}
+  const bestKey = () => "hughgleGPBest_" + TH.short + "_" + CC[MENU.cc].name;
 
   // ------------------------------------------------------------ audio
   function au() {
@@ -1014,13 +1025,42 @@ const RaceGame = (() => {
     win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, i === 5 ? 0.5 : 0.14, "square", 0.06), i * 110)),
   };
 
-  // ------------------------------------------------------------ the track
-  // control points (clockwise), main straight along the top next to the ocean
-  const CP_RAW = [[700, -20], [1400, 0], [2000, 60], [2420, 320], [2470, 760], [2220, 1110], [1820, 1170], [1560, 980], [1320, 820], [1060, 960],
-    [920, 1310], [600, 1510], [190, 1450], [-160, 1200], [-310, 800], [-230, 420], [-120, 130], [180, 0]];
-  const CP = CP_RAW.map(([x, y]) => [x * 1.2, y * 1.2]);
-  const T = { x: [], y: [], tx: [], ty: [], nx: [], ny: [], N: 0, step: 12, len: 0, minX: 0, maxX: 0, minY: 0, maxY: 0 };
-  (function buildTrack() {
+  // ------------------------------------------------------------ the tracks (3 themes)
+  // control points run clockwise; the main straight is always along the top, next to the water
+  const THEMES = [
+    {
+      name: "Sunny Beach", short: "BEACH", icon: "🏖",
+      cp: [[700, -20], [1400, 0], [2000, 60], [2420, 320], [2470, 760], [2220, 1110], [1820, 1170], [1560, 980], [1320, 820], [1060, 960],
+        [920, 1310], [600, 1510], [190, 1450], [-160, 1200], [-310, 800], [-230, 420], [-120, 130], [180, 0]],
+      art: { x: 1290, y: 540, size: 270 }, ground: ["#f3d99b", "rgba(200,160,90,.18)", "rgba(255,245,210,.35)"],
+      road: ["#555b66", "#5d6470"], kerb: [HC.red, "#fff"], edge: "rgba(120,90,40,.35)",
+      water: ["#0b6fc2", "#33b5f0"], wet: "rgba(200,170,110,.35)", decor: { palm: 0.55, umbrella: 0.2, bush: 0.15, surf: 0.1 },
+      pads: [0.06, 0.46, 0.7], night: false,
+    },
+    {
+      name: "Maple Forest", short: "FOREST", icon: "🍁",
+      cp: [[700, -20], [1500, -10], [2100, 80], [2380, 430], [2150, 720], [1750, 660], [1430, 820], [1520, 1160], [1260, 1460], [800, 1420],
+        [600, 1120], [300, 1260], [-100, 1170], [-260, 760], [-160, 360], [100, 70]],
+      art: { x: 1060, y: 470, size: 240 }, ground: ["#7cb342", "rgba(60,100,30,.25)", "rgba(200,230,120,.25)"],
+      road: ["#5a5048", "#655a50"], kerb: ["#e8710a", "#fff3e0"], edge: "rgba(50,70,20,.35)",
+      water: ["#1e5aa8", "#4aa3df"], wet: "rgba(70,90,40,.35)", decor: { maple: 0.45, pine: 0.25, hay: 0.12, pumpkin: 0.1, bush: 0.08 },
+      pads: [0.1, 0.42, 0.78], night: false,
+    },
+    {
+      name: "Neon City", short: "CITY", icon: "🌃",
+      cp: [[700, -20], [1300, -20], [1900, -20], [2300, 100], [2400, 500], [2300, 900], [1950, 1000], [1700, 800], [1450, 600], [1150, 650],
+        [1000, 950], [1150, 1250], [900, 1500], [450, 1450], [150, 1150], [-200, 1100], [-350, 700], [-200, 250], [150, 20]],
+      art: { x: 900, y: 330, size: 210 }, ground: ["#3a3f4b", "rgba(0,0,0,.2)", "rgba(255,255,255,.06)"],
+      road: ["#22252d", "#272a33"], kerb: ["#00e5ff", "#ff2bd6"], edge: "rgba(0,229,255,.25)",
+      water: ["#050b26", "#102a5c"], wet: "rgba(0,229,255,.15)", decor: { building: 0.6, lamp: 0.3, cone: 0.1 },
+      pads: [0.08, 0.35, 0.62, 0.86], night: true,
+    },
+  ];
+  let TH = THEMES[0];
+  let T = null;
+  // (bestTime is per track + class, loaded in loadTrack)
+  function buildTrack(CP) {
+    const T = { x: [], y: [], tx: [], ty: [], nx: [], ny: [], N: 0, step: 12, len: 0, minX: 0, maxX: 0, minY: 0, maxY: 0 };
     const dense = [];
     const n = CP.length;
     for (let i = 0; i < n; i++) {
@@ -1033,7 +1073,6 @@ const RaceGame = (() => {
         ]);
       }
     }
-    // resample at equal spacing
     const pts = [dense[0]];
     let acc = 0;
     for (let i = 1; i <= dense.length; i++) {
@@ -1056,7 +1095,8 @@ const RaceGame = (() => {
       T.tx.push(tx); T.ty.push(ty); T.nx.push(-ty); T.ny.push(tx);
     }
     T.minX = Math.min(...T.x); T.maxX = Math.max(...T.x); T.minY = Math.min(...T.y); T.maxY = Math.max(...T.y);
-  })();
+    return T;
+  }
   const wrap = i => ((i % T.N) + T.N) % T.N;
   function nearest(x, y, hint, win = 50) {
     let best = hint, bd = Infinity;
@@ -1064,30 +1104,37 @@ const RaceGame = (() => {
     for (let k = -win; k <= win; k++) { const i = wrap(hint + k); const d = (T.x[i] - x) ** 2 + (T.y[i] - y) ** 2; if (d < bd) { bd = d; best = i; } }
     return { i: best, d: Math.sqrt(bd) };
   }
-  // lateral offset (signed) of a point from the centreline at index i
   const lateral = (x, y, i) => (x - T.x[i]) * T.nx[i] + (y - T.y[i]) * T.ny[i];
   const shoreY = x => T.minY - 330 + Math.sin(x * 0.003) * 45 + Math.sin(x * 0.011 + 1) * 14;
 
-  // ------------------------------------------------------------ decorations (built once)
-  const DECOR = [];
-  (function buildDecor() {
+  // ------------------------------------------------------------ decorations (built per track)
+  let DECOR = [];
+  function buildDecor() {
+    DECOR = [];
     const farFromTrack = (x, y, m) => { for (let i = 0; i < T.N; i += 3) if ((T.x[i] - x) ** 2 + (T.y[i] - y) ** 2 < m * m) return false; return true; };
-    let seed = 1;
+    let seed = 1 + THEMES.indexOf(TH) * 1000;
     const rnd = () => hash(seed++);
-    // grandstands + Hughgle banners along the main straight (between road and beach)
+    const pick = () => { let r = rnd(), acc = 0; for (const k in TH.decor) { acc += TH.decor[k]; if (r < acc) return k; } return Object.keys(TH.decor)[0]; };
+    // grandstands + Hughgle banners along the main straight (between road and water)
     for (let x = 320; x < 2350; x += 340) DECOR.push({ k: "stand", x, y: T.minY - 190, w: 260 });
-    // palm trees, umbrellas, tire stacks around the circuit
-    for (let i = 0; i < T.N; i += 9) {
+    const tries = TH.night ? 2 : 1;
+    for (let i = 0; i < T.N; i += (TH.night ? 6 : 9)) {
       for (const side of [-1, 1]) {
-        if (rnd() < 0.55) continue;
-        const off = ROAD / 2 + 70 + rnd() * 160;
-        const x = T.x[i] + T.nx[i] * off * side, y = T.y[i] + T.ny[i] * off * side;
-        if (y < shoreY(x) + 60) continue;
-        if (y < T.minY - 110 && x > 150 && x < 2500) continue; // keep grandstand row clear
-        if (!farFromTrack(x, y, ROAD / 2 + 55)) continue;
-        if (DECOR.some(d => (d.x - x) ** 2 + (d.y - y) ** 2 < 70 * 70)) continue;
-        const r = rnd();
-        DECOR.push({ k: r < 0.55 ? "palm" : r < 0.75 ? "umbrella" : r < 0.9 ? "bush" : "surf", x, y, s: 0.8 + rnd() * 0.5, r: rnd() * TAU, c: RI(0, 3) });
+        for (let t = 0; t < tries; t++) {
+          if (rnd() < 0.55) continue;
+          const k = pick();
+          const off = ROAD / 2 + (k === "lamp" ? 40 : k === "building" ? 120 + rnd() * 160 : 70 + rnd() * 160);
+          const x = T.x[i] + T.nx[i] * off * side, y = T.y[i] + T.ny[i] * off * side;
+          if (y < shoreY(x) + 60) continue;
+          if (y < T.minY - 110 && x > 150 && x < 2500) continue; // keep grandstand row clear
+          const clear = k === "building" ? ROAD / 2 + 95 : k === "lamp" ? ROAD / 2 + 25 : ROAD / 2 + 55;
+          if (!farFromTrack(x, y, clear)) continue;
+          // keep the giant infield letters clear
+          if (Math.abs(x - TH.art.x) < TH.art.size * 2.1 && Math.abs(y - TH.art.y) < TH.art.size * 0.55) continue;
+          const minGap = k === "building" ? 150 : 70;
+          if (DECOR.some(d => (d.x - x) ** 2 + (d.y - y) ** 2 < minGap * minGap)) continue;
+          DECOR.push({ k, x, y, s: 0.8 + rnd() * 0.5, r: rnd() * TAU, c: Math.floor(rnd() * 4), w: 80 + rnd() * 70, h: 70 + rnd() * 60, a: Math.atan2(T.ty[i], T.tx[i]) });
+        }
       }
     }
     // tyre walls on the outside of sharp corners
@@ -1100,7 +1147,17 @@ const RaceGame = (() => {
         if (farFromTrack(x, y, ROAD / 2 + 22) && !DECOR.some(d => d.k === "tyres" && (d.x - x) ** 2 + (d.y - y) ** 2 < 40 * 40)) DECOR.push({ k: "tyres", x, y, r: Math.atan2(T.ty[i], T.tx[i]), c: i });
       }
     }
-  })();
+    // buildings are drawn biggest-first so small ones don't vanish
+    DECOR.sort((a, b) => (a.k === "building" ? 0 : 1) - (b.k === "building" ? 0 : 1));
+  }
+  function loadTrack(n) {
+    TH = THEMES[n];
+    T = buildTrack(TH.cp.map(([x, y]) => [x * 1.2, y * 1.2]));
+    buildDecor();
+    groundPat = null;
+    try { bestTime = +localStorage.getItem(bestKey()) || 0; } catch (e) { bestTime = 0; }
+  }
+  let groundPat = null;
 
   // ------------------------------------------------------------ items
   const ITEMS = {
@@ -1143,7 +1200,8 @@ const RaceGame = (() => {
       v: 0, steer: 0, idx: i, total: -(T.N - i), lapShown: 1, finished: false, finishTime: 0,
       drift: 0, driftT: 0, driftCharge: 0, boost: 0, spin: 0, spinDir: 1, star: 0, shrink: 0, invuln: 0,
       item: null, itemCount: 0, roulette: 0, itemUseT: 0, offroad: false, wrongT: 0, place: 0, lastLapT: 0, lapTimes: [],
-      ai: isPlayer ? null : { lane: lane, laneT: R(0, 10), skill: R(0.93, 0.99), think: 0, rubber: 1 },
+      coins: 0, padCD: 0,
+      ai: isPlayer ? null : { lane: lane, laneT: R(0, 10), skill: R(CC[MENU.cc].skill[0], CC[MENU.cc].skill[1]), think: 0, rubber: 1 },
     };
   }
 
@@ -1151,7 +1209,8 @@ const RaceGame = (() => {
   function reset(mode) {
     const karts = [];
     // starting grid: 2 columns, staggered behind the line
-    const order = [5, 4, 3, 2, 1, 0]; // player starts at the back (like the real thing!)
+    let order = [5, 4, 3, 2, 1, 0]; // player starts at the back (like the real thing!)
+    if (CUP && CUP.race > 0) order = RACERS.map((r, i) => i).sort((a, b) => (CUP.points[RACERS[a].name] || 0) - (CUP.points[RACERS[b].name] || 0));
     order.forEach((ri, k) => {
       const row = k >> 1, col = k & 1;
       karts.push(newKart(RACERS[ri], -10 - row * 7 - col * 3, col ? 45 : -45, ri === 0));
@@ -1167,6 +1226,14 @@ const RaceGame = (() => {
       const i = Math.floor(T.N * f);
       [-66, -22, 22, 66].forEach(o => S.boxes.push({ i, o, x: T.x[i] + T.nx[i] * o, y: T.y[i] + T.ny[i] * o, alive: true, respawn: 0, spin: Math.random() * TAU }));
     });
+    // coin lines (collect up to 10: each one = a little more top speed)
+    S.coins = [];
+    [0.03, 0.19, 0.28, 0.47, 0.64, 0.72, 0.9].forEach((f, n) => {
+      const i0 = Math.floor(T.N * f), side = n % 2 ? 1 : -1;
+      for (let c = 0; c < 4; c++) { const i = wrap(i0 + c * 5); const o = side * (30 + Math.sin(c) * 25); S.coins.push({ x: T.x[i] + T.nx[i] * o, y: T.y[i] + T.ny[i] * o, alive: true, respawn: 0, ph: Math.random() * TAU }); }
+    });
+    // boost pads
+    S.pads = TH.pads.map((f, n) => { const i = Math.floor(T.N * f), o = n % 2 ? 42 : -42; return { x: T.x[i] + T.nx[i] * o, y: T.y[i] + T.ny[i] * o, a: Math.atan2(T.ty[i], T.tx[i]) }; });
     const p = S.player;
     S.cam.x = p.x; S.cam.y = p.y;
     if (mode === "title") { S.countdown = 0; S.started = true; S.karts.forEach(k => { if (k.isPlayer) k.ai = { lane: 0, laneT: 0, skill: 0.97, think: 0, rubber: 1 }; }); }
@@ -1188,13 +1255,55 @@ const RaceGame = (() => {
   function press(k) {
     if (k === "esc") return close();
     if (k === "mute") { muted = !muted; const b = document.getElementById("raceMute"); if (b) b.textContent = muted ? "🔇" : "🔊"; if (muted) stopEngine(); else if (S.mode === "race") startEngine(); return; }
-    if (S.mode === "title" || (S.over && S.overT > 1.2)) { if (k === "drift" || k === "item" || k === "enter" || k === "up") startRace(); return; }
+    if (S.mode === "title") return menuKey(k);
+    if (S.mode === "podium") { if (S.podT > 1.5 && (k === "drift" || k === "enter" || k === "item")) toMenu(); return; }
+    if (S.over && S.overT > 1.2) {
+      if (CUP) { if (k === "drift" || k === "enter" || k === "up") nextCupRace(); }
+      else if (k === "drift" || k === "enter" || k === "up") startRace();
+      else if (k === "item") toMenu();
+      return;
+    }
     if (k === "pause" && S.mode === "race" && !S.over) { S.paused = !S.paused; return; }
     if (k === "item") useItem(S.player);
     if (k === "drift") tryDrift(S.player, steerInput());
   }
   const steerInput = () => (keys.right || touch.right ? 1 : 0) - (keys.left || touch.left ? 1 : 0);
   function startRace() { au(); reset("race"); startEngine(); }
+  function menuRows() { return MENU.mode === 0 ? ["mode", "cc"] : ["mode", "track", "cc"]; }
+  function menuKey(k) {
+    const rows = menuRows();
+    if (k === "up" || k === "down") { MENU.row = (MENU.row + (k === "up" ? -1 : 1) + rows.length) % rows.length; tone(660, 0.05, "square", 0.04); return; }
+    if (k === "left" || k === "right") {
+      const d = k === "left" ? -1 : 1, row = rows[MENU.row];
+      if (row === "mode") { MENU.mode = (MENU.mode + 1) % 2; MENU.row = 0; previewTrack(MENU.mode === 0 ? 0 : MENU.track); }
+      if (row === "track") { MENU.track = (MENU.track + d + THEMES.length) % THEMES.length; previewTrack(MENU.track); }
+      if (row === "cc") MENU.cc = (MENU.cc + d + CC.length) % CC.length;
+      tone(880, 0.05, "square", 0.04);
+      return;
+    }
+    if (k === "drift" || k === "enter" || k === "item") beginFromMenu();
+  }
+  function previewTrack(n) { if (THEMES[n] !== TH) { loadTrack(n); reset("title"); } }
+  function beginFromMenu() {
+    if (MENU.mode === 0) { CUP = { race: 0, points: {}, last: {} }; RACERS.forEach(r => CUP.points[r.name] = 0); loadTrack(0); }
+    else { CUP = null; loadTrack(MENU.track); }
+    startRace();
+  }
+  function nextCupRace() {
+    if (CUP.race < THEMES.length - 1) { CUP.race++; loadTrack(CUP.race); startRace(); }
+    else { S.mode = "podium"; S.podT = 0; stopEngine(); finishCup(); }
+  }
+  function toMenu() { CUP = null; stopEngine(); loadTrack(MENU.mode === 0 ? 0 : MENU.track); reset("title"); }
+  function cupStandings() { return RACERS.map(r => ({ name: r.name, color: r.color, pts: CUP.points[r.name] || 0, me: r.name === "HUGH" })).sort((a, b) => b.pts - a.pts); }
+  function finishCup() {
+    const st = cupStandings(), place = st.findIndex(s => s.me) + 1;
+    S.cupPlace = place;
+    if (place <= 3) {
+      const key = CC[MENU.cc].name, prev = trophies[key] || 9;
+      if (place < prev) { trophies[key] = place; try { localStorage.setItem("hughgleGPTrophies", JSON.stringify(trophies)); } catch (e) {} S.newTrophy = true; }
+      sfx.win(); for (let i = 0; i < (place === 1 ? 10 : 4); i++) setTimeout(() => S && launchFirework(), i * 260);
+    }
+  }
 
   // ------------------------------------------------------------ particles / popups
   function part(x, y, vx, vy, life, size, color, opt = {}) {
@@ -1218,6 +1327,8 @@ const RaceGame = (() => {
   function giveBoost(k, t) { k.boost = Math.max(k.boost, t); k.v = Math.max(k.v, 520); if (k.isPlayer) { sfx.boost(); S.shake = Math.max(S.shake, 2); } }
   function spinOut(k, t, why) {
     if (k.star > 0 || k.invuln > 0 || k.finished) return false;
+    const lost = Math.min(3, k.coins); k.coins -= lost;
+    for (let n = 0; n < lost; n++) part(k.x, k.y, R(-160, 160), R(-160, 160), 0.7, 5, "#ffd54f", { glow: true });
     k.spin = t; k.spinDir = Math.random() < 0.5 ? -1 : 1; k.drift = 0; k.driftCharge = 0; k.boost = 0; k.v *= 0.35; k.invuln = t + 0.6;
     burst(k.x, k.y, 14, ["#fff59d", "#fff", "#ffd54f"], 180);
     if (k.isPlayer) { sfx.hit(); S.shake = 8; popup(why || "OUCH!", "#ff8a80"); }
@@ -1256,8 +1367,9 @@ const RaceGame = (() => {
     const kerb = !k.offroad && nr.d > ROAD / 2 - 10;
 
     // --- speed
-    let maxV = 470 * (k.ai ? k.ai.skill * k.ai.rubber : 1);
-    if (k.boost > 0) maxV = 640;
+    const ccm = CC[MENU.cc].mul;
+    let maxV = 470 * ccm * (k.ai ? k.ai.skill * k.ai.rubber : 1) * (1 + 0.012 * k.coins);
+    if (k.boost > 0) maxV = 640 * ccm;
     if (k.star > 0) maxV = Math.max(maxV, 600);
     if (k.shrink > 0) maxV *= 0.68;
     if (k.offroad && k.boost <= 0 && k.star <= 0) maxV *= 0.48;
@@ -1266,7 +1378,7 @@ const RaceGame = (() => {
       k.spin -= dt; k.a += 11 * k.spinDir * dt; k.v *= 1 - 2.5 * dt;
       if (Math.random() < 0.5) part(k.x, k.y - 20, R(-30, 30), R(-60, -20), 0.6, 3, "#ffeb3b", { glow: true });
     } else {
-      if (throttle > 0) k.v += (k.v < maxV ? 430 : 0) * throttle * dt;
+      if (throttle > 0) k.v += (k.v < maxV ? 430 * ccm : 0) * throttle * dt;
       else if (throttle < 0) k.v -= (k.v > 0 ? 700 : 260) * dt;
       else k.v *= 1 - 0.9 * dt;
       if (k.v > maxV) k.v = Math.max(maxV, k.v - 520 * dt);
@@ -1313,6 +1425,21 @@ const RaceGame = (() => {
       if (k.isPlayer) popup("SPLASH!", "#7cf3ff", true, "the rescue boat put you back");
     }
 
+    // --- coins
+    for (const cn of S.coins) {
+      if (!cn.alive) continue;
+      if ((cn.x - k.x) ** 2 + (cn.y - k.y) ** 2 < 28 * 28) {
+        cn.alive = false; cn.respawn = 8;
+        if (k.coins < 10) k.coins++;
+        if (k.isPlayer) { tone(1200, 0.06, "square", 0.045); setTimeout(() => tone(1800, 0.08, "square", 0.045), 50); }
+        part(cn.x, cn.y, 0, -60, 0.4, 4, "#ffd54f", { glow: true });
+      }
+    }
+    // --- boost pads
+    if (k.padCD > 0) k.padCD -= dt;
+    for (const pd of S.pads) {
+      if (k.padCD <= 0 && (pd.x - k.x) ** 2 + (pd.y - k.y) ** 2 < 36 * 36) { giveBoost(k, 0.8); k.padCD = 0.6; if (k.isPlayer) popup("BOOST!", "#7cf3ff"); }
+    }
     // --- item boxes
     for (const b of S.boxes) {
       if (!b.alive) continue;
@@ -1436,6 +1563,7 @@ const RaceGame = (() => {
   }
 
   function updateItems(dt) {
+    for (const cn of S.coins) { cn.ph += dt * 4; if (!cn.alive) { cn.respawn -= dt; if (cn.respawn <= 0) cn.alive = true; } }
     for (const b of S.boxes) { b.spin += dt * 2; if (!b.alive) { b.respawn -= dt; if (b.respawn <= 0) b.alive = true; } }
     // hazards (bananas)
     for (const h of S.hazards) {
@@ -1515,7 +1643,7 @@ const RaceGame = (() => {
     const place = k.finishPlace;
     popup(place === 1 ? "YOU WIN!" : `${ord(place)} PLACE!`, place === 1 ? HC.yellow : "#fff", true, `Time ${fmt(k.finishTime)}`);
     if (place === 1) for (let i = 0; i < 6; i++) setTimeout(() => S && launchFirework(), i * 250);
-    if (!bestTime || k.finishTime < bestTime) { bestTime = k.finishTime; S.newBest = true; try { localStorage.setItem("hughgleGPBest", bestTime); } catch (e) {} }
+    if (!bestTime || k.finishTime < bestTime) { bestTime = k.finishTime; S.newBest = true; try { localStorage.setItem(bestKey(), bestTime); } catch (e) {} }
   }
   function launchFirework() {
     const x = R(W * 0.15, W * 0.85), y = R(H * 0.15, H * 0.45);
@@ -1566,10 +1694,12 @@ const RaceGame = (() => {
       S.overT += dt;
       if (!S.over && (S.karts.every(k => k.finished) || S.overT > 5)) {
         S.over = true; S.overT = 0;
-        S.results = order.map(k => ({ name: k.name, color: k.color, time: k.finished ? k.finishTime : null, me: k.isPlayer }));
+        S.results = order.map((k, i) => ({ name: k.name, color: k.color, time: k.finished ? k.finishTime : null, me: k.isPlayer, gain: POINTS[i] || 0 }));
+        if (CUP) S.results.forEach(res => CUP.points[res.name] = (CUP.points[res.name] || 0) + res.gain);
       }
     }
     if (S.over) S.overT += dt;
+    if (S.mode === "podium") S.podT += dt;
     if (S.mode === "race" && S.player.lapShown === LAPS && !S.finalLapShown) S.finalLapShown = true;
 
     // particles
@@ -1594,15 +1724,17 @@ const RaceGame = (() => {
 
   // ------------------------------------------------------------ drawing helpers
   function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
-  let sandPat = null;
   function sandPattern() {
-    if (sandPat) return sandPat;
-    const c = document.createElement("canvas"); c.width = c.height = 128;
+    if (groundPat) return groundPat;
+    const c = document.createElement("canvas"); c.width = c.height = 160;
     const g = c.getContext("2d");
-    g.fillStyle = "#f3d99b"; g.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 900; i++) { g.fillStyle = Math.random() < 0.5 ? "rgba(200,160,90,.18)" : "rgba(255,245,210,.35)"; g.fillRect(Math.random() * 128, Math.random() * 128, R(1, 2.5), R(1, 2.5)); }
-    sandPat = ctx.createPattern(c, "repeat");
-    return sandPat;
+    const [base, d1, d2] = TH.ground;
+    g.fillStyle = base; g.fillRect(0, 0, 160, 160);
+    for (let i = 0; i < 1300; i++) { g.fillStyle = Math.random() < 0.5 ? d1 : d2; g.fillRect(Math.random() * 160, Math.random() * 160, R(1, 3), R(1, 3)); }
+    if (TH.short === "FOREST") for (let i = 0; i < 40; i++) { g.fillStyle = ["#e8710a", "#d93025", "#f9ab00"][i % 3]; g.save(); g.translate(Math.random() * 160, Math.random() * 160); g.rotate(Math.random() * 6); g.beginPath(); g.ellipse(0, 0, 4, 2, 0, 0, TAU); g.fill(); g.restore(); }
+    if (TH.short === "CITY") { g.strokeStyle = "rgba(0,0,0,.25)"; g.lineWidth = 2; for (let i = 0; i <= 160; i += 40) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 160); g.moveTo(0, i); g.lineTo(160, i); g.stroke(); } }
+    groundPat = ctx.createPattern(c, "repeat");
+    return groundPat;
   }
   function trackPath(c, off = 0) {
     c.beginPath();
@@ -1625,10 +1757,10 @@ const RaceGame = (() => {
       c.beginPath(); c.moveTo(x0 - 20, y0 - 20);
       for (let x = x0 - 20; x <= x1 + 20; x += 20) c.lineTo(x, shoreY(x));
       c.lineTo(x1 + 20, y0 - 20); c.closePath();
-      const og = c.createLinearGradient(0, T.minY - 700, 0, T.minY - 300); og.addColorStop(0, "#0b6fc2"); og.addColorStop(1, "#33b5f0");
+      const og = c.createLinearGradient(0, T.minY - 700, 0, T.minY - 300); og.addColorStop(0, TH.water[0]); og.addColorStop(1, TH.water[1]);
       c.fillStyle = og; c.fill();
       // wet sand + foam
-      c.strokeStyle = "rgba(200,170,110,.35)"; c.lineWidth = 26;
+      c.strokeStyle = TH.wet; c.lineWidth = 26;
       c.beginPath(); for (let x = x0 - 20; x <= x1 + 20; x += 20) c.lineTo(x, shoreY(x) + 14); c.stroke();
       c.strokeStyle = "rgba(255,255,255,.95)"; c.lineWidth = 5;
       c.beginPath(); for (let x = x0 - 20; x <= x1 + 20; x += 20) c.lineTo(x, shoreY(x) + Math.sin(x * 0.03 + S.t * 2) * 3); c.stroke();
@@ -1640,8 +1772,8 @@ const RaceGame = (() => {
       }
     }
     // giant sand art "Hughgle" in the infield
-    c.save(); c.translate(1290, 540); c.rotate(-0.05);
-    c.font = "bold 270px 'Product Sans', Arial, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+    c.save(); c.translate(TH.art.x * 1.2 / 1.2, TH.art.y); c.rotate(-0.05);
+    c.font = `bold ${TH.art.size}px 'Product Sans', Arial, sans-serif`; c.textAlign = "center"; c.textBaseline = "middle";
     const word = "Hughgle"; let tot = 0; const ws = [...word].map(ch => { const w = c.measureText(ch).width; tot += w; return w; });
     let tx = -tot / 2;
     [...word].forEach((ch, i) => { c.globalAlpha = 0.3; c.fillStyle = "#8a6a3a"; c.fillText(ch, tx + ws[i] / 2 + 6, 8); c.globalAlpha = 0.85; c.fillStyle = LCOLS[i]; c.fillText(ch, tx + ws[i] / 2, 0); tx += ws[i]; });
@@ -1649,11 +1781,14 @@ const RaceGame = (() => {
 
     // road: shadow, kerbs, asphalt, lines
     c.lineJoin = "round"; c.lineCap = "round";
-    trackPath(c); c.strokeStyle = "rgba(120,90,40,.35)"; c.lineWidth = ROAD + 40; c.stroke();
-    trackPath(c); c.strokeStyle = "#fff"; c.lineWidth = ROAD + 22; c.stroke();
-    c.setLineDash([26, 26]); trackPath(c); c.strokeStyle = HC.red; c.lineWidth = ROAD + 22; c.stroke(); c.setLineDash([]);
-    trackPath(c); c.strokeStyle = "#555b66"; c.lineWidth = ROAD; c.stroke();
-    trackPath(c); c.strokeStyle = "#5d6470"; c.lineWidth = ROAD - 40; c.stroke();
+    trackPath(c); c.strokeStyle = TH.edge; c.lineWidth = ROAD + 40; c.stroke();
+    trackPath(c); c.strokeStyle = TH.kerb[1]; c.lineWidth = ROAD + 22; c.stroke();
+    c.setLineDash([26, 26]); trackPath(c); c.strokeStyle = TH.kerb[0]; c.lineWidth = ROAD + 22; c.stroke(); c.setLineDash([]);
+    trackPath(c); c.strokeStyle = TH.road[0]; c.lineWidth = ROAD; c.stroke();
+    trackPath(c); c.strokeStyle = TH.road[1]; c.lineWidth = ROAD - 40; c.stroke();
+    // boost pads + coins painted on / floating over the road
+    for (const pd of S.pads) drawPad(c, pd);
+    for (const cn of S.coins) if (cn.alive) drawCoin(c, cn);
     trackPath(c, ROAD / 2 - 6); c.strokeStyle = "rgba(255,255,255,.85)"; c.lineWidth = 3; c.stroke();
     trackPath(c, -ROAD / 2 + 6); c.stroke();
     c.setLineDash([34, 40]); trackPath(c); c.strokeStyle = "rgba(255,255,255,.45)"; c.lineWidth = 4; c.stroke(); c.setLineDash([]);
@@ -1705,8 +1840,40 @@ const RaceGame = (() => {
       let wx = -44; [..."Hughgle"].forEach((ch, i) => { c.fillStyle = LCOLS[i]; c.fillText(ch, wx + 6, 1); wx += 13; });
       c.restore();
     }
-    // palm trees on top (they are tall!)
-    for (const d of DECOR) if (d.k === "palm" && d.x > x0 - 200 && d.x < x1 + 200 && d.y > y0 - 200 && d.y < y1 + 200) drawDecor(c, d);
+    // tall things on top (palms, trees, street lamps)
+    const TALL = { palm: 1, maple: 1, pine: 1, lamp: 1 };
+    for (const d of DECOR) if (TALL[d.k] && d.x > x0 - 200 && d.x < x1 + 200 && d.y > y0 - 200 && d.y < y1 + 200) drawDecor(c, d);
+    // night time in Neon City: darken everything, then add the lights back
+    if (TH.night) {
+      c.fillStyle = "rgba(8,10,35,.5)"; c.fillRect(x0 - 20, y0 - 20, vw + 40, vh + 40);
+      c.save(); c.globalCompositeOperation = "lighter";
+      trackPath(c, ROAD / 2 + 5); c.strokeStyle = "rgba(0,229,255,.55)"; c.lineWidth = 7; c.stroke();
+      trackPath(c, -ROAD / 2 - 5); c.strokeStyle = "rgba(255,43,214,.55)"; c.stroke();
+      for (const d of DECOR) {
+        if (d.k !== "lamp" || d.x < x0 - 200 || d.x > x1 + 200 || d.y < y0 - 200 || d.y > y1 + 200) continue;
+        const lx = d.x - Math.sin(d.a) * 0, ly = d.y;
+        const g = c.createRadialGradient(lx, ly, 0, lx, ly, 150); g.addColorStop(0, "rgba(255,220,140,.45)"); g.addColorStop(1, "rgba(255,220,140,0)");
+        c.fillStyle = g; c.beginPath(); c.arc(lx, ly, 150, 0, TAU); c.fill();
+      }
+      for (const d of DECOR) {
+        if (d.k !== "building" || d.x < x0 - 300 || d.x > x1 + 300 || d.y < y0 - 300 || d.y > y1 + 300) continue;
+        // lit windows / rooftop signs
+        c.fillStyle = ["rgba(255,210,90,.55)", "rgba(0,229,255,.5)", "rgba(255,43,214,.5)", "rgba(120,255,140,.45)"][d.c];
+        c.save(); c.translate(d.x, d.y); c.rotate(d.r * 0.2);
+        for (let wx = -d.w / 2 + 10; wx < d.w / 2 - 10; wx += 16) for (let wy = -d.h / 2 + 10; wy < d.h / 2 - 10; wy += 16) if (hash(wx * 3 + wy + d.x) > 0.55) c.fillRect(wx, wy, 7, 7);
+        c.restore();
+      }
+      for (const k of S.karts) {
+        const g = c.createRadialGradient(k.x + Math.cos(k.a) * 70, k.y + Math.sin(k.a) * 70, 5, k.x + Math.cos(k.a) * 70, k.y + Math.sin(k.a) * 70, 90);
+        g.addColorStop(0, "rgba(255,255,220,.35)"); g.addColorStop(1, "rgba(255,255,220,0)");
+        c.fillStyle = g; c.beginPath(); c.arc(k.x + Math.cos(k.a) * 70, k.y + Math.sin(k.a) * 70, 90, 0, TAU); c.fill();
+        if (k.boost > 0) { const b = c.createRadialGradient(k.x, k.y, 0, k.x, k.y, 60); b.addColorStop(0, "rgba(255,150,40,.5)"); b.addColorStop(1, "rgba(255,150,40,0)"); c.fillStyle = b; c.beginPath(); c.arc(k.x, k.y, 60, 0, TAU); c.fill(); }
+      }
+      for (const b of S.boxes) if (b.alive) { const g = c.createRadialGradient(b.x, b.y, 0, b.x, b.y, 40); g.addColorStop(0, "rgba(255,255,255,.4)"); g.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = g; c.beginPath(); c.arc(b.x, b.y, 40, 0, TAU); c.fill(); }
+      for (const cn of S.coins) if (cn.alive) { c.fillStyle = "rgba(255,213,79,.35)"; c.beginPath(); c.arc(cn.x, cn.y, 16, 0, TAU); c.fill(); }
+      for (const pd of S.pads) { c.fillStyle = "rgba(0,229,255,.25)"; c.beginPath(); c.arc(pd.x, pd.y, 50, 0, TAU); c.fill(); }
+      c.restore();
+    }
     // name tags
     for (const k of S.karts) {
       if (k.isPlayer && S.mode === "race") {
@@ -1767,6 +1934,60 @@ const RaceGame = (() => {
         c.fillStyle = (i + d.c) % 2 ? HC.red : "#fff"; c.beginPath(); c.arc(i * 24, 0, 8, 0, TAU); c.fill();
         c.fillStyle = "#333"; c.beginPath(); c.arc(i * 24, 0, 4, 0, TAU); c.fill();
       }
+    } else if (d.k === "maple" || d.k === "pine") {
+      c.scale(d.s, d.s);
+      c.fillStyle = "rgba(30,40,10,.25)"; c.beginPath(); c.ellipse(22, 20, 46, 30, 0.4, 0, TAU); c.fill();
+      if (d.k === "maple") {
+        const cols = [["#d93025", "#ea4335", "#ff8a65"], ["#e8710a", "#f29900", "#ffcc80"], ["#f9ab00", "#fbbc05", "#fff59d"], ["#b3261e", "#d93025", "#ff8a80"]][d.c];
+        [[0, 0, 40, 0], [-18, -10, 24, 1], [16, -14, 24, 1], [10, 16, 22, 1], [-14, 14, 20, 1], [-4, -6, 14, 2]].forEach(([a, b, rad, ci]) => {
+          c.fillStyle = "#13213f"; c.beginPath(); c.arc(a, b, rad + 2, 0, TAU); c.fill();
+        });
+        [[0, 0, 40, 0], [-18, -10, 24, 1], [16, -14, 24, 1], [10, 16, 22, 1], [-14, 14, 20, 1], [-4, -6, 14, 2]].forEach(([a, b, rad, ci]) => {
+          c.fillStyle = cols[ci]; c.beginPath(); c.arc(a, b, rad, 0, TAU); c.fill();
+        });
+      } else {
+        c.rotate(d.r);
+        for (let i = 0; i < 3; i++) {
+          const rad = 38 - i * 11;
+          c.fillStyle = i === 0 ? "#13213f" : "transparent";
+          c.beginPath(); for (let k = 0; k < 16; k++) { const a = k * TAU / 16, rr2 = k % 2 ? rad * 0.72 : rad; c.lineTo(Math.cos(a) * rr2, Math.sin(a) * rr2); } c.closePath();
+          if (i === 0) { c.save(); c.scale(1.06, 1.06); c.fill(); c.restore(); }
+          c.fillStyle = ["#1b5e20", "#2e7d32", "#43a047"][i]; c.fill();
+        }
+        c.fillStyle = "#5d4037"; c.beginPath(); c.arc(0, 0, 4, 0, TAU); c.fill();
+      }
+    } else if (d.k === "hay") {
+      c.rotate(d.r);
+      c.fillStyle = "rgba(30,40,10,.25)"; c.fillRect(-20, -12, 46, 30);
+      c.fillStyle = "#13213f"; rr(c, -24, -16, 48, 30, 6); c.fill();
+      c.fillStyle = "#e6b84a"; rr(c, -22, -14, 44, 26, 5); c.fill();
+      c.strokeStyle = "#b8862b"; c.lineWidth = 1.5; for (let i = -18; i < 22; i += 6) { c.beginPath(); c.moveTo(i, -13); c.lineTo(i + 3, 11); c.stroke(); }
+      c.strokeStyle = "#8d6e63"; c.lineWidth = 2.5; c.beginPath(); c.moveTo(-8, -14); c.lineTo(-8, 12); c.moveTo(8, -14); c.lineTo(8, 12); c.stroke();
+    } else if (d.k === "pumpkin") {
+      c.scale(d.s, d.s);
+      c.fillStyle = "rgba(30,40,10,.25)"; c.beginPath(); c.ellipse(6, 6, 22, 16, 0, 0, TAU); c.fill();
+      c.fillStyle = "#13213f"; c.beginPath(); c.ellipse(0, 0, 21, 17, 0, 0, TAU); c.fill();
+      [-10, 0, 10].forEach(o => { c.fillStyle = o ? "#ef6c00" : "#fb8c00"; c.beginPath(); c.ellipse(o, 0, 11, 15.5, 0, 0, TAU); c.fill(); });
+      c.fillStyle = "#33691e"; c.fillRect(-2, -19, 4, 7);
+    } else if (d.k === "building") {
+      c.rotate(d.r * 0.2);
+      c.fillStyle = "rgba(0,0,0,.35)"; c.fillRect(-d.w / 2 + 16, -d.h / 2 + 16, d.w, d.h);
+      const roofs = ["#4b5263", "#5b6378", "#3f4656", "#545a6b"];
+      c.fillStyle = "#13213f"; c.fillRect(-d.w / 2 - 2, -d.h / 2 - 2, d.w + 4, d.h + 4);
+      c.fillStyle = roofs[d.c]; c.fillRect(-d.w / 2, -d.h / 2, d.w, d.h);
+      c.strokeStyle = "rgba(255,255,255,.12)"; c.lineWidth = 3; c.strokeRect(-d.w / 2 + 6, -d.h / 2 + 6, d.w - 12, d.h - 12);
+      // AC units + helipad / rooftop sign
+      c.fillStyle = "#9aa3b2"; c.fillRect(-d.w / 2 + 12, -d.h / 2 + 12, 16, 12); c.fillRect(d.w / 2 - 30, d.h / 2 - 26, 16, 12);
+      if (d.c === 0) { c.strokeStyle = "#fbbc05"; c.lineWidth = 3; c.beginPath(); c.arc(0, 0, Math.min(d.w, d.h) * 0.25, 0, TAU); c.stroke(); c.fillStyle = "#fbbc05"; c.font = "900 18px Arial"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("H", 0, 1); }
+    } else if (d.k === "lamp") {
+      c.fillStyle = "rgba(0,0,0,.3)"; c.beginPath(); c.ellipse(4, 4, 8, 6, 0, 0, TAU); c.fill();
+      c.fillStyle = "#13213f"; c.beginPath(); c.arc(0, 0, 8, 0, TAU); c.fill();
+      c.fillStyle = "#fff6c4"; c.beginPath(); c.arc(0, 0, 5.5, 0, TAU); c.fill();
+    } else if (d.k === "cone") {
+      c.fillStyle = "rgba(0,0,0,.3)"; c.beginPath(); c.ellipse(3, 3, 10, 10, 0, 0, TAU); c.fill();
+      c.fillStyle = "#13213f"; c.fillRect(-10, -10, 20, 20);
+      c.fillStyle = "#ff6d00"; c.fillRect(-8.5, -8.5, 17, 17);
+      c.fillStyle = "#fff"; c.beginPath(); c.arc(0, 0, 5, 0, TAU); c.fill(); c.fillStyle = "#ff6d00"; c.beginPath(); c.arc(0, 0, 3, 0, TAU); c.fill();
     } else if (d.k === "stand") {
       // grandstand with a cheering crowd + Hughgle banner
       c.fillStyle = "rgba(0,0,0,.2)"; c.fillRect(-d.w / 2 + 10, -50, d.w, 100);
@@ -1791,6 +2012,30 @@ const RaceGame = (() => {
     c.restore();
   }
 
+  function drawPad(c, pd) {
+    c.save(); c.translate(pd.x, pd.y); c.rotate(pd.a);
+    c.fillStyle = "#13213f"; rr(c, -30, -22, 60, 44, 8); c.fill();
+    const g = c.createLinearGradient(-28, 0, 28, 0); g.addColorStop(0, "#00b8d4"); g.addColorStop(1, "#7cf3ff");
+    c.fillStyle = g; rr(c, -27, -19, 54, 38, 6); c.fill();
+    for (let i = 0; i < 3; i++) {
+      const ph = ((S.t * 3 + i / 3) % 1);
+      c.strokeStyle = `rgba(255,255,255,${0.4 + 0.6 * (1 - ph)})`; c.lineWidth = 5; c.lineCap = "round"; c.lineJoin = "round";
+      const x = -16 + i * 14;
+      c.beginPath(); c.moveTo(x - 6, -11); c.lineTo(x + 4, 0); c.lineTo(x - 6, 11); c.stroke();
+    }
+    c.restore();
+  }
+  function drawCoin(c, cn) {
+    const w = Math.abs(Math.cos(cn.ph));
+    c.save(); c.translate(cn.x, cn.y - 4 + Math.sin(cn.ph) * 2);
+    c.fillStyle = "rgba(0,0,0,.2)"; c.beginPath(); c.ellipse(3, 8, 9, 4, 0, 0, TAU); c.fill();
+    c.scale(Math.max(0.2, w), 1);
+    const g = c.createRadialGradient(-3, -3, 1, 0, 0, 11); g.addColorStop(0, "#fff7c2"); g.addColorStop(0.5, "#ffd23f"); g.addColorStop(1, "#e0a400");
+    c.fillStyle = "#13213f"; c.beginPath(); c.arc(0, 0, 11.5, 0, TAU); c.fill();
+    c.fillStyle = g; c.beginPath(); c.arc(0, 0, 10, 0, TAU); c.fill();
+    c.fillStyle = "#b37f00"; c.font = "bold 12px Arial"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("H", 0, 1);
+    c.restore();
+  }
   function drawBox(c, b) {
     const bob = Math.sin(S.t * 3 + b.x) * 3;
     c.save(); c.translate(b.x, b.y);
@@ -1943,6 +2188,7 @@ const RaceGame = (() => {
   function drawHUD() {
     const p = S.player;
     if (S.mode === "title") return drawTitle();
+    if (S.mode === "podium") return drawPodium();
     // position
     const place = p.place + 1;
     const pc = place === 1 ? HC.yellow : place === 2 ? "#e0e0e0" : place === 3 ? "#ffab76" : "#fff";
@@ -1969,6 +2215,16 @@ const RaceGame = (() => {
     if (p.item && p.roulette <= 0) {
       if (p.itemCount > 1) txt(`×${p.itemCount}`, ix + 74, iy + 74, 16, "#fff", "right", 4);
       txt("press E", ix + 39, iy + 96, 12, "#fff", "center", 4, "900");
+    }
+    // coins (each = a little more top speed)
+    {
+      const cx = ix + 98, cy = iy + 28;
+      ctx.fillStyle = "rgba(19,33,63,.6)"; rr(ctx, cx - 4, cy - 18, 84, 36, 18); ctx.fill();
+      const g = ctx.createRadialGradient(cx + 12, cy - 3, 1, cx + 14, cy, 12); g.addColorStop(0, "#fff7c2"); g.addColorStop(1, "#e0a400");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx + 14, cy, 11, 0, TAU); ctx.fill();
+      ctx.fillStyle = "#b37f00"; ctx.font = "bold 11px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("H", cx + 14, cy + 1); ctx.textBaseline = "alphabetic";
+      txt(`${p.coins}/10`, cx + 30, cy + 7, 18, p.coins >= 10 ? HC.yellow : "#fff", "left", 4);
+      txt(`${TH.icon} ${TH.name}${CUP ? `  •  RACE ${CUP.race + 1}/${THEMES.length}` : ""}  •  ${CC[MENU.cc].name}`, ix + 100, iy + 72, 13, "#fff", "left", 4, "700");
     }
     // speed + drift charge
     txt(`${Math.round(Math.abs(p.v) / 3.3)} km/h`, 22, H - 30, 22, "#fff", "left", 5);
@@ -2024,58 +2280,143 @@ const RaceGame = (() => {
     let cx = x - tot / 2; ctx.textAlign = "left";
     [..."Hughgle"].forEach((ch, i) => { ctx.lineWidth = size * 0.16; ctx.strokeStyle = "#fff"; ctx.lineJoin = "round"; ctx.strokeText(ch, cx, y); ctx.fillStyle = LCOLS[i]; ctx.fillText(ch, cx, y); cx += ws[i]; });
   }
+  function trophyIcon(x, y, s, place) {
+    const col = place === 1 ? ["#ffd54f", "#f9a825"] : place === 2 ? ["#e0e0e0", "#9e9e9e"] : ["#ffab76", "#c66a2b"];
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    ctx.fillStyle = "#13213f"; rr(ctx, -16, 22, 32, 10, 3); ctx.fill(); ctx.fillRect(-5, 8, 10, 16);
+    ctx.lineWidth = 4; ctx.strokeStyle = col[1]; ctx.beginPath(); ctx.arc(-18, -6, 9, Math.PI * 0.5, Math.PI * 1.5); ctx.stroke(); ctx.beginPath(); ctx.arc(18, -6, 9, -Math.PI * 0.5, Math.PI * 0.5); ctx.stroke();
+    const g = ctx.createLinearGradient(-18, 0, 18, 0); g.addColorStop(0, col[1]); g.addColorStop(0.5, col[0]); g.addColorStop(1, col[1]);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-18, -18); ctx.lineTo(18, -18); ctx.quadraticCurveTo(18, 10, 0, 12); ctx.quadraticCurveTo(-18, 10, -18, -18); ctx.fill();
+    ctx.strokeStyle = "#13213f"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "900 13px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("H", 0, -4);
+    ctx.restore(); ctx.textBaseline = "alphabetic";
+  }
   function drawTitle() {
-    const pw = Math.min(600, W - 40), ph = 400, px = W / 2 - pw / 2, py = H / 2 - ph / 2 - 20;
+    const pw = Math.min(620, W - 40), ph = 430, px = W / 2 - pw / 2, py = H / 2 - ph / 2 - 26;
     panel(px, py, pw, ph);
-    hughgleWord(W / 2, py + 66, 52);
-    txt("GRAND PRIX", W / 2, py + 112, 38, HC.red, "center", 0);
-    ctx.font = "italic 14px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
-    ctx.fillText(`A Hughgle Doodle  •  Summer Games  •  ${LAPS} laps vs 5 racers`, W / 2, py + 136);
+    hughgleWord(W / 2, py + 60, 48);
+    txt("GRAND PRIX", W / 2, py + 102, 34, HC.red, "center", 0);
+    ctx.font = "italic 13px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
+    ctx.fillText(`A Hughgle Doodle  •  Summer Games  •  ${LAPS} laps a race vs 5 racers`, W / 2, py + 124);
     // kart lineup
     RACERS.forEach((r, i) => {
-      const k = { ...r, x: W / 2 - 200 + i * 80, y: py + 176, a: -Math.PI / 2 + Math.sin(S.t * 2 + i) * 0.15, steer: 0, drift: 0, isPlayer: i === 0 };
-      drawKart(ctx, k, 1.05);
-      ctx.font = "bold 10px Arial"; ctx.fillStyle = i === 0 ? HC.red : "#5f6368"; ctx.textAlign = "center"; ctx.fillText(r.name, k.x, py + 222);
+      const k = { ...r, x: W / 2 - 200 + i * 80, y: py + 158, a: -Math.PI / 2 + Math.sin(S.t * 2 + i) * 0.15, steer: 0, drift: 0, isPlayer: i === 0 };
+      drawKart(ctx, k, 0.95);
+      ctx.font = "bold 10px Arial"; ctx.fillStyle = i === 0 ? HC.red : "#5f6368"; ctx.textAlign = "center"; ctx.fillText(r.name, k.x, py + 200);
     });
-    const rows = [["W", "Gas  (S = brake)"], ["A  D", "Steer"], ["SPACE", "Drift — hold for a mini-turbo boost!"], ["E", "Use your item"], ["? boxes", "Bananas, shells, turbos, stars & bolts"]];
-    rows.forEach(([k, v], i) => {
-      ctx.font = "bold 14px Arial"; ctx.fillStyle = "#1a73e8"; ctx.textAlign = "right"; ctx.fillText(k, W / 2 - 18, py + 254 + i * 22);
-      ctx.font = "14px Arial"; ctx.fillStyle = "#3c4043"; ctx.textAlign = "left"; ctx.fillText(v, W / 2 - 4, py + 254 + i * 22);
+    // menu rows
+    const rows = menuRows();
+    S.menuBtns = [];
+    const labels = { mode: "MODE", track: "TRACK", cc: "SPEED" };
+    rows.forEach((row, i) => {
+      const y = py + 222 + i * 44, on = MENU.row === i;
+      ctx.fillStyle = on ? "#e8f0fe" : "#f8f9fa"; rr(ctx, px + 30, y, pw - 60, 36, 12); ctx.fill();
+      if (on) { ctx.strokeStyle = HC.blue; ctx.lineWidth = 2.5; rr(ctx, px + 30, y, pw - 60, 36, 12); ctx.stroke(); }
+      ctx.font = "900 13px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "left"; ctx.fillText(labels[row], px + 46, y + 23);
+      let val = "";
+      if (row === "mode") val = MENU.mode === 0 ? "🏆 HUGHGLE CUP  (all 3 tracks)" : "🏁 SINGLE RACE";
+      if (row === "track") val = `${THEMES[MENU.track].icon} ${THEMES[MENU.track].name}`;
+      if (row === "cc") val = CC[MENU.cc].name + (MENU.cc === 0 ? "  (chill)" : MENU.cc === 2 ? "  (super fast!)" : "");
+      ctx.font = "900 15px Arial"; ctx.fillStyle = on ? "#1a73e8" : "#202124"; ctx.textAlign = "center"; ctx.fillText(`◀  ${val}  ▶`, px + pw / 2 + 30, y + 24);
+      S.menuBtns.push({ x: px + 30, y, w: pw - 60, h: 36, row: i });
     });
+    // trophies won
+    const ty = py + 222 + rows.length * 44 + 12;
+    ctx.font = "bold 12px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
+    ctx.fillText("Your cup trophies:", W / 2 - 110, ty + 22);
+    CC.forEach((c, i) => {
+      const x = W / 2 - 20 + i * 70, pl = trophies[c.name];
+      if (pl) trophyIcon(x, ty + 14, 0.7, pl); else { ctx.fillStyle = "#e8eaed"; ctx.beginPath(); ctx.arc(x, ty + 14, 14, 0, TAU); ctx.fill(); }
+      ctx.font = "bold 10px Arial"; ctx.fillStyle = "#5f6368"; ctx.fillText(c.name, x, ty + 44);
+    });
+    ctx.font = "12px Arial"; ctx.fillStyle = "#80868b"; ctx.textAlign = "center";
+    ctx.fillText("W / S pick a row  •  A / D change it  •  in the race: W gas, A D steer, SPACE drift, E items", W / 2, py + ph - 14);
     const pulse = 1 + Math.sin(S.t * 5) * 0.04;
-    ctx.save(); ctx.translate(W / 2, py + ph + 36); ctx.scale(pulse, pulse);
+    ctx.save(); ctx.translate(W / 2, py + ph + 34); ctx.scale(pulse, pulse);
     ctx.fillStyle = HC.red; rr(ctx, -165, -24, 330, 48, 24); ctx.fill();
     ctx.fillStyle = "#fff"; ctx.font = "bold 18px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText("🏁  PRESS SPACE OR TAP TO RACE", 0, 1);
+    ctx.fillText("🏁  PRESS SPACE TO RACE", 0, 1);
     ctx.restore(); ctx.textBaseline = "alphabetic";
-    if (bestTime) { ctx.font = "bold 13px Arial"; ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(`BEST TIME: ${fmt(bestTime)}`, W / 2, py + ph + 82); }
+    S.startBtn = { x: W / 2 - 165, y: py + ph + 10, w: 330, h: 48 };
   }
   function drawResults() {
     const a = clamp(S.overT * 3, 0, 1);
     ctx.fillStyle = `rgba(10,20,60,${0.4 * a})`; ctx.fillRect(0, 0, W, H);
     ctx.save(); ctx.globalAlpha = a;
-    const pw = Math.min(460, W - 40), ph = 150 + S.results.length * 34, px = W / 2 - pw / 2, py = H / 2 - ph / 2;
+    const pw = Math.min(520, W - 40), ph = (CUP ? 180 : 160) + S.results.length * 34, px = W / 2 - pw / 2, py = H / 2 - ph / 2;
     panel(px, py, pw, ph);
-    hughgleWord(W / 2, py + 50, 32);
+    hughgleWord(W / 2, py + 46, 30);
     const me = S.results.findIndex(r => r.me) + 1;
-    ctx.textAlign = "center"; ctx.font = "900 20px Arial"; ctx.fillStyle = me === 1 ? "#e37400" : "#202124";
-    ctx.fillText(me === 1 ? "🏆 YOU WON THE GRAND PRIX!" : `You finished ${ord(me)}`, W / 2, py + 82);
-    S.results.forEach((r, i) => {
-      const y = py + 104 + i * 34;
+    ctx.textAlign = "center"; ctx.font = "900 19px Arial"; ctx.fillStyle = me === 1 ? "#e37400" : "#202124";
+    ctx.fillText(me === 1 ? `🏆 YOU WON ${TH.name.toUpperCase()}!` : `You finished ${ord(me)} at ${TH.name}`, W / 2, py + 76);
+    ctx.font = "bold 12px Arial"; ctx.fillStyle = "#80868b";
+    ctx.fillText(CUP ? `HUGHGLE CUP  •  RACE ${CUP.race + 1} of ${THEMES.length}  •  ${CC[MENU.cc].name}` : `SINGLE RACE  •  ${CC[MENU.cc].name}`, W / 2, py + 96);
+    const rows = CUP ? cupStandings().map(s => ({ ...s, res: S.results.find(r => r.name === s.name) })) : S.results;
+    const top = CUP ? 132 : 112;
+    if (CUP) { ctx.font = "900 12px Arial"; ctx.fillStyle = "#1a73e8"; ctx.textAlign = "left"; ctx.fillText("CUP STANDINGS", px + 34, py + 120); ctx.textAlign = "right"; ctx.fillText("THIS RACE", px + pw - 96, py + 120); ctx.fillText("TOTAL", px + pw - 34, py + 120); }
+    rows.forEach((r, i) => {
+      const y = py + top + i * 34;
       if (r.me) { ctx.fillStyle = "#fff3cd"; rr(ctx, px + 20, y - 4, pw - 40, 30, 10); ctx.fill(); }
       ctx.font = "900 16px Arial"; ctx.textAlign = "left"; ctx.fillStyle = i === 0 ? "#e37400" : "#5f6368"; ctx.fillText(ord(i + 1), px + 34, y + 17);
       ctx.fillStyle = r.color; ctx.beginPath(); ctx.arc(px + 88, y + 11, 8, 0, TAU); ctx.fill(); ctx.strokeStyle = "#13213f"; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.fillStyle = "#202124"; ctx.font = (r.me ? "900" : "bold") + " 15px Arial"; ctx.fillText(r.me ? r.name + " (you)" : r.name, px + 104, y + 17);
-      ctx.textAlign = "right"; ctx.font = "bold 14px Arial"; ctx.fillStyle = "#5f6368"; ctx.fillText(r.time ? fmt(r.time) : "—", px + pw - 34, y + 17);
+      ctx.textAlign = "right";
+      if (CUP) {
+        ctx.font = "bold 13px Arial"; ctx.fillStyle = HC.green; ctx.fillText(`+${r.res ? r.res.gain : 0}`, px + pw - 110, y + 17);
+        ctx.font = "900 15px Arial"; ctx.fillStyle = "#202124"; ctx.fillText(`${r.pts} pts`, px + pw - 34, y + 17);
+      } else { ctx.font = "bold 14px Arial"; ctx.fillStyle = "#5f6368"; ctx.fillText(r.time ? fmt(r.time) : "—", px + pw - 34, y + 17); }
     });
-    if (S.newBest) { ctx.textAlign = "center"; ctx.font = "bold 14px Arial"; ctx.fillStyle = HC.green; ctx.fillText("★ NEW BEST TIME! ★", W / 2, py + ph - 20); }
+    if (S.newBest) { ctx.textAlign = "center"; ctx.font = "bold 14px Arial"; ctx.fillStyle = HC.green; ctx.fillText(`★ NEW BEST TIME ON ${TH.short}! ★`, W / 2, py + ph - 18); }
     ctx.restore();
     if (S.overT > 1.2) {
+      const label = CUP ? (CUP.race < THEMES.length - 1 ? `➜  NEXT: ${THEMES[CUP.race + 1].icon} ${THEMES[CUP.race + 1].name.toUpperCase()} (SPACE)` : "🏆  SEE THE PODIUM (SPACE)") : "↻  RACE AGAIN (SPACE)   •   E = MENU";
       ctx.save(); ctx.translate(W / 2, py + ph + 34); ctx.scale(1 + Math.sin(S.t * 5) * 0.03, 1 + Math.sin(S.t * 5) * 0.03);
-      ctx.fillStyle = HC.blue; rr(ctx, -140, -22, 280, 44, 22); ctx.fill();
-      ctx.fillStyle = "#fff"; ctx.font = "bold 16px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("↻  RACE AGAIN (SPACE)", 0, 1);
+      ctx.font = "bold 16px Arial"; const bw = ctx.measureText(label).width + 50;
+      ctx.fillStyle = HC.blue; rr(ctx, -bw / 2, -22, bw, 44, 22); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(label, 0, 1);
       ctx.restore(); ctx.textBaseline = "alphabetic";
     }
+  }
+  function drawPodium() {
+    const st = cupStandings();
+    const a = clamp(S.podT * 2, 0, 1);
+    ctx.fillStyle = `rgba(10,20,60,${0.5 * a})`; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.globalAlpha = a;
+    const pw = Math.min(600, W - 40), ph = 500, px = W / 2 - pw / 2, py = H / 2 - ph / 2 - 20;
+    panel(px, py, pw, ph);
+    hughgleWord(W / 2, py + 46, 32);
+    txt("CUP PODIUM", W / 2, py + 78, 22, HC.blue, "center", 0);
+    // podium blocks: 2nd, 1st, 3rd
+    const base = py + 350, cx = W / 2;
+    [[1, -150, 90], [0, 0, 130], [2, 150, 60]].forEach(([i, dx, hgt], n) => {
+      const s = st[i]; if (!s) return;
+      const rise = clamp(S.podT * 1.5 - n * 0.2, 0, 1);
+      const h = hgt * rise;
+      const g = ctx.createLinearGradient(0, base - h, 0, base);
+      g.addColorStop(0, i === 0 ? "#ffd54f" : i === 1 ? "#e0e0e0" : "#ffab76"); g.addColorStop(1, i === 0 ? "#f9a825" : i === 1 ? "#9e9e9e" : "#c66a2b");
+      ctx.fillStyle = g; rr(ctx, cx + dx - 65, base - h, 130, h, 8); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = "900 34px Arial"; ctx.textAlign = "center"; ctx.fillText(String(i + 1), cx + dx, base - h + 42);
+      const r = RACERS.find(q => q.name === s.name);
+      const bob = Math.sin(S.t * 4 + n) * (i === 0 ? 3 : 1.5);
+      drawKart(ctx, { ...r, x: cx + dx, y: base - h - 30 + bob, a: -Math.PI / 2, steer: 0, drift: 0, isPlayer: s.me, star: i === 0 && rise >= 1 ? 1 : 0 }, 1.25);
+      ctx.font = (s.me ? "900" : "bold") + " 14px Arial"; ctx.fillStyle = s.me ? HC.red : "#202124"; ctx.fillText(s.me ? `${s.name} (you)` : s.name, cx + dx, base + 22);
+      ctx.font = "bold 12px Arial"; ctx.fillStyle = "#5f6368"; ctx.fillText(`${s.pts} pts`, cx + dx, base + 40);
+      if (rise >= 1) trophyIcon(cx + dx, base - h - 82 + bob, i === 0 ? 1.3 : 1, i + 1);
+    });
+    const place = S.cupPlace;
+    ctx.textAlign = "center"; ctx.font = "900 20px Arial"; ctx.fillStyle = place === 1 ? "#e37400" : "#202124";
+    ctx.fillText(place === 1 ? `🏆 YOU WON THE ${CC[MENU.cc].name} HUGHGLE CUP!` : place <= 3 ? `You got the ${place === 2 ? "silver" : "bronze"} trophy!` : `You finished ${ord(place)} in the cup. Try again!`, W / 2, py + 440);
+    if (S.newTrophy) { ctx.font = "bold 13px Arial"; ctx.fillStyle = HC.green; ctx.fillText("★ Trophy saved to your collection ★", W / 2, py + 466); }
+    ctx.restore();
+    if (S.podT > 1.5) {
+      ctx.save(); ctx.translate(W / 2, py + ph + 32);
+      ctx.fillStyle = HC.blue; rr(ctx, -130, -22, 260, 44, 22); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 16px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("⌂  BACK TO MENU (SPACE)", 0, 1);
+      ctx.restore(); ctx.textBaseline = "alphabetic";
+    }
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    for (const f of S.fx) { ctx.globalAlpha = clamp(f.life / f.max, 0, 1); ctx.fillStyle = f.color; ctx.beginPath(); ctx.arc(f.x, f.y, 2.8, 0, TAU); ctx.fill(); }
+    ctx.restore(); ctx.globalAlpha = 1;
   }
 
   // ------------------------------------------------------------ loop
@@ -2109,7 +2450,7 @@ const RaceGame = (() => {
     canvas = document.getElementById("raceCanvas"); ctx = canvas.getContext("2d");
     document.getElementById("raceOverlay").classList.add("show");
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    resize(); reset("title");
+    resize(); CUP = null; loadTrack(MENU.mode === 0 ? 0 : MENU.track); reset("title");
     running = true; lastT = performance.now();
     cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
   }
@@ -2135,19 +2476,32 @@ const RaceGame = (() => {
     };
     cv.addEventListener("touchstart", e => {
       if (!running) return;
-      if (S.mode === "title" || (S.over && S.overT > 1.2)) { e.preventDefault(); startRace(); return; }
+      if (S.mode === "title" || S.mode === "podium" || (S.over && S.overT > 1.2)) { e.preventDefault(); clickAt(e.changedTouches[0].clientX, e.changedTouches[0].clientY); return; }
       const r = cv.getBoundingClientRect();
       for (const t of e.changedTouches) { const x = (t.clientX - r.left) / r.width; if (x >= 0.35 && x <= 0.65) useItem(S.player); }
       upd(e);
     }, { passive: false });
     cv.addEventListener("touchmove", upd, { passive: false });
     cv.addEventListener("touchend", upd); cv.addEventListener("touchcancel", upd);
-    cv.addEventListener("mousedown", () => { if (running && (S.mode === "title" || (S.over && S.overT > 1.2))) startRace(); });
+    const clickAt = (cx, cy) => {
+      if (!running) return false;
+      const r = cv.getBoundingClientRect(), x = cx - r.left, y = cy - r.top;
+      if (S.mode === "title") {
+        const b = (S.menuBtns || []).find(q => x > q.x && x < q.x + q.w && y > q.y && y < q.y + q.h);
+        if (b) { MENU.row = b.row; menuKey(x > b.x + b.w / 2 ? "right" : "left"); return true; }
+        const s = S.startBtn; if (s && x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.h) { beginFromMenu(); return true; }
+        return true;
+      }
+      if (S.mode === "podium" && S.podT > 1.5) { toMenu(); return true; }
+      if (S.over && S.overT > 1.2) { if (CUP) nextCupRace(); else startRace(); return true; }
+      return false;
+    };
+    cv.addEventListener("mousedown", e => clickAt(e.clientX, e.clientY));
     document.getElementById("raceClose").onclick = close;
     document.getElementById("raceMute").onclick = e => { muted = !muted; e.currentTarget.textContent = muted ? "🔇" : "🔊"; if (muted) stopEngine(); else if (S && S.mode === "race") startEngine(); };
     const more = document.getElementById("raceMore"); if (more) more.onclick = () => { close(); location.hash = "#doodles"; };
   }
-  return { init, open, close, _state: () => S, _track: T, _keys: () => keys };
+  return { init, open, close, _state: () => S, get _track() { return T; }, _keys: () => keys, _menu: MENU, _cup: () => CUP, _load: loadTrack };
 })();
 </script>
 <script>
