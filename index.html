@@ -1440,7 +1440,10 @@ const FootballGame = (() => {
     const gained = newYard - S.los;
     S.los = Math.round(newYard);
     if (gained >= S.toGo) { S.down = 1; S.toGo = Math.min(10, 100 - S.los); popup(S.poss === 0 ? "FIRST DOWN!" : `${S.opp.short} first down`, S.poss === 0 ? HC.yellow : "#ffcc80", S.poss === 0); if (S.poss === 0) sfx.good(); }
-    else { S.down++; S.toGo = Math.max(1, Math.round(S.toGo - gained)); }
+    else {
+      S.down++; S.toGo = Math.max(1, Math.round(S.toGo - gained));
+      if (S.down <= 4) popup(`${ord(S.down)} DOWN & ${S.los + S.toGo >= 100 ? "GOAL" : S.toGo}`, S.down === 4 ? "#ff8a80" : "#e8eaed");
+    }
     if (S.down > 4) {
       popup(S.poss === 0 ? "TURNOVER ON DOWNS" : "DEFENSE HOLDS!", S.poss === 0 ? "#ff8a80" : HC.green, true);
       const spot = 100 - S.los; thenDo(clockUse, () => changePoss(1 - S.poss, spot)); return;
@@ -1529,7 +1532,7 @@ const FootballGame = (() => {
   }
   function updateKick(dt) {
     const K = S.kick; K.t += dt;
-    if (K.stage === "aim") { K.aim += K.aimV * dt * (1.4 + K.dist / 40); if (Math.abs(K.aim) > 1) { K.aim = Math.sign(K.aim); K.aimV *= -1; } }
+    if (K.stage === "aim") { K.aim += K.aimV * dt * (1.4 + K.dist / 40) * (ETHAN() ? 4.2 : HARD() ? 2.2 : 1.5); if (Math.abs(K.aim) > 1) { K.aim = Math.sign(K.aim); K.aimV *= -1; } }
     if (K.stage === "power") { K.power += dt * 0.85; if (K.power > 1.15) K.power = 0; }
     if (K.stage === "fly") {
       K.flight += dt / 1.2;
