@@ -966,9 +966,9 @@ const FootballGame = (() => {
 
   const OPPS = [
     null,
-    { name: "BLOSSOM BEES", short: "BEE", jersey: "#fbbc05", dark: "#c78f00", helmet: "#202124", stripe: "#202124", num: "#202124", speed: 0.88, tackle: 0.6, cover: 0.75, sim: 0.22 },
-    { name: "THUNDER HARES", short: "HAR", jersey: "#7b1fa2", dark: "#4a148c", helmet: "#ce93d8", stripe: "#fff", num: "#fff", speed: 0.97, tackle: 0.74, cover: 0.9, sim: 0.38 },
-    { name: "ROBO RHINOS", short: "RHI", jersey: "#546e7a", dark: "#263238", helmet: "#ea4335", stripe: "#cfd8dc", num: "#fff", speed: 1.08, tackle: 0.9, cover: 1.02, sim: 0.58 },
+    { name: "BLOSSOM BEES", short: "BEE", jersey: "#fbbc05", dark: "#c78f00", helmet: "#202124", stripe: "#202124", num: "#202124", speed: 0.97, tackle: 0.8, cover: 0.98, sim: 0.22 },
+    { name: "THUNDER HARES", short: "HAR", jersey: "#7b1fa2", dark: "#4a148c", helmet: "#ce93d8", stripe: "#fff", num: "#fff", speed: 1.03, tackle: 0.87, cover: 1.06, sim: 0.38 },
+    { name: "ROBO RHINOS", short: "RHI", jersey: "#546e7a", dark: "#263238", helmet: "#ea4335", stripe: "#cfd8dc", num: "#fff", speed: 1.1, tackle: 0.93, cover: 1.14, sim: 0.58 },
   ];
   const US = { name: "HUGHGLE", short: "HUG", jersey: HC.blue, dark: "#1a4fb8", helmet: HC.blue, stripe: HC.yellow, num: "#fff" };
   const QLENS = [{ name: "2:00", t: 120 }, { name: "3:00", t: 180 }, { name: "4:00", t: 240 }];
@@ -1029,7 +1029,7 @@ const FootballGame = (() => {
   function hardify(o) {
     if (!HARD()) return o;
     // 🔥 HARD MODE: faster, stickier, smarter — and their name gets scarier
-    return { ...o, speed: o.speed * 1.12, tackle: Math.min(0.97, o.tackle + 0.17), cover: o.cover + 0.18, sim: o.sim + 0.2 };
+    return { ...o, speed: o.speed * 1.08, tackle: Math.min(0.98, o.tackle + 0.06), cover: o.cover + 0.12, sim: o.sim + 0.2 };
   }
   // yards are counted from the team WITH the ball's own goal line (0) to the other goal (100)
   const dirOf = () => S.poss === 0 ? -1 : 1;              // which way the offense runs on screen
@@ -1092,8 +1092,12 @@ const FootballGame = (() => {
       { id: "blitz", name: "BLITZ", icon: "⚡", desc: "Send everyone at the QB" },
       { id: "prevent", name: "DEEP COVER", icon: "🧱", desc: "Stop the long bomb" },
     ];
+    if (S.conv === "choose") return [
+      { id: "pat", name: "KICK EXTRA POINT", icon: "🥅", desc: "Easy 1 point" },
+      { id: "two", name: "GO FOR 2!", icon: "✌", desc: "Score from the 2 — 2 points or nothing" },
+    ];
     const o = [{ id: "run", name: "RUN", icon: "🏃", desc: "Hand it to the running back" }, { id: "pass", name: "SHORT PASS", icon: "🎯", desc: "Slant, out & flat routes" }, { id: "deep", name: "DEEP BOMB", icon: "🚀", desc: "Go routes — big gain or bust" }];
-    if (S.down === 4) {
+    if (S.down === 4 && !S.conv) {
       o.push({ id: "punt", name: "PUNT", icon: "🦵", desc: "Kick it away" });
       const dist = 100 - S.los + 17;
       if (dist <= 55) o.push({ id: "fg", name: `FIELD GOAL (${dist} yd)`, icon: "🥅", desc: "3 points if it's good" });
@@ -1154,6 +1158,8 @@ const FootballGame = (() => {
       setupPlay(r < 0.45 ? "run" : r < 0.8 ? "pass" : "deep");
       S.phase = "presnap"; S.phaseT = 1.1; return;
     }
+    if (id === "pat") { S.conv = null; S.los = 98; return startKick("pat"); }
+    if (id === "two") { S.conv = "live"; S.callIdx = 0; popup("GOING FOR 2!", HC.yellow, true); goCall(); return; }
     if (id === "punt") return doPunt();
     if (id === "fg") return startKick("fg");
     const r = Math.random(); S.defCall = r < 0.25 ? "blitz" : r < 0.45 ? "prevent" : "base";
@@ -1176,8 +1182,10 @@ const FootballGame = (() => {
   function throwTo(r) {
     const qb = S.carrier, b = S.ball;
     const d0 = Math.hypot(r.x - qb.x, r.y - qb.y);
-    const spd = 560, t = d0 / spd;
-    const tx = clamp(r.x + r.vx * t * 0.95, -HALF_W + 15, HALF_W - 15), ty = r.y + r.vy * t * 0.95;
+    const spd = d0 > 300 ? 430 : 540, t = d0 / spd;
+    const err = (qb.team === 0 ? 1 : 0.6) * Math.max(0, d0 - 150) * 0.11;           // long throws wobble off target
+    const ea = R(0, TAU), er = R(0, err);
+    const tx = clamp(r.x + r.vx * t * 0.95 + Math.cos(ea) * er, -HALF_W + 15, HALF_W - 15), ty = r.y + r.vy * t * 0.95 + Math.sin(ea) * er;
     const t2 = Math.hypot(tx - qb.x, ty - qb.y) / spd;
     b.state = "air"; b.holder = null; b.flight = { x0: qb.x, y0: qb.y, x1: tx, y1: ty, t: 0, T: Math.max(0.35, t2), target: r };
     S.carrier = null; S.play.thrown = true;
@@ -1186,7 +1194,7 @@ const FootballGame = (() => {
     sfx.throw();
   }
   function juke(c) {
-    c.juke = 0.38; c.jukeCD = 1.2;
+    c.juke = 0.3; c.jukeCD = 1.8;
     const side = keys.left ? -1 : keys.right ? 1 : (Math.random() < 0.5 ? -1 : 1);
     c.vx += side * 260;
     sfx.juke(); dust(c.x, c.y, 8);
@@ -1251,11 +1259,11 @@ const FootballGame = (() => {
       if (human(p)) {
         const ix = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), iy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
         const spr = keys.sprint && p.stamina > 0.05;
-        const mx = spr ? 345 : 270;
+        const mx = spr ? 300 : 248;
         if (ix || iy) { const l = Math.hypot(ix, iy); moveToward(p, p.x + ix / l * 100, p.y + iy / l * 100, mx, dt, 1300); }
         else if (b.state === "air" && b.flight.target === p) moveToward(p, b.flight.x1, b.flight.y1, 290, dt, 1500);   // auto-run to the catch spot
         else { p.vx *= 1 - 5 * dt; p.vy *= 1 - 5 * dt; }
-        p.stamina = spr && (ix || iy) ? Math.max(0, p.stamina - dt * (HARD() ? 0.55 : 0.4)) : Math.min(1, p.stamina + dt * 0.18);
+        p.stamina = spr && (ix || iy) ? Math.max(0, p.stamina - dt * (HARD() ? 0.85 : 0.6)) : Math.min(1, p.stamina + dt * 0.14);
         continue;
       }
       if (isOff) {
@@ -1277,7 +1285,7 @@ const FootballGame = (() => {
             let best = null, bd = p.role === "OL" ? 140 : 200;
             for (const d of S.players) { if (d.team === o || d.engaged || d.stun > 0 || human(d)) continue; const dd = Math.hypot(d.x - p.x, d.y - p.y); if (dd < bd) { bd = dd; best = d; } }
             p.engaged = null;
-            if (best) { moveToward(p, best.x, best.y - dir * 8, base * 0.95, dt); if (bd < 28) { p.engaged = best; best.engaged = p; const str = o === 0 ? S.opp.tackle : TK0(); best.engT = R(1.1, 3.0) / (str + 0.3); } }
+            if (best) { moveToward(p, best.x, best.y - dir * 8, base * 0.95, dt); if (bd < 28) { p.engaged = best; best.engaged = p; const str = o === 0 ? S.opp.tackle : TK0(); best.engT = (o === 0 ? R(0.45, 1.5) : R(1.1, 3.0)) / (str + 0.3); } }
             else if (p.role === "OL") moveToward(p, p.x, L + back * 6, 120, dt);
           } else { const d = p.engaged; moveToward(p, d.x, d.y - dir * 10, 120, dt); }
         } else if (p.route) {
@@ -1309,13 +1317,16 @@ const FootballGame = (() => {
           else {
             const recv = S.players.filter(q => q.team === o && q.role === "WR");
             const deepest = recv.reduce((a, q) => (q.y - a.y) * dir > 0 ? q : a);
-            tx = deepest.x * 0.5; ty = L + dir * Math.max((deepest.y - L) * dir + (call === "prevent" ? 110 : 70), 160);
+            tx = p.team === 1 ? deepest.x * 0.8 : deepest.x * 0.5; ty = L + dir * Math.max((deepest.y - L) * dir + (call === "prevent" ? 110 : p.team === 1 ? 45 : 70), 160);
           }
         } else if (carrier) {
-          const dist = Math.hypot(carrier.x - p.x, carrier.y - p.y), lead = clamp(dist / 400, 0, 0.7);
+          const dist = Math.hypot(carrier.x - p.x, carrier.y - p.y), lead = clamp(dist / 330, 0, 0.9);
           tx = carrier.x + carrier.vx * lead; ty = carrier.y + carrier.vy * lead;
+          // deep guys never let the runner get behind them: cut him off toward the goal line
+          if ((p.role === "S" || p.role === "CB") && (p.y - carrier.y) * dir > 0) ty = carrier.y + dir * Math.min(60, (p.y - carrier.y) * dir);
+          if (p.team === 1) { moveToward(p, tx, ty, sp * 1.14 * Math.max(1, cover * 0.95), dt, 1100); continue; }
         } else { tx = b.x; ty = b.y; }
-        moveToward(p, tx, ty, sp * (p.role === "CB" ? cover : 1), dt);
+        moveToward(p, tx, ty, sp * (p.role === "CB" ? cover : 1), dt, p.team === 1 ? 1100 : 900);
       }
     }
     // move, face
@@ -1346,13 +1357,13 @@ const FootballGame = (() => {
     if (!S.demo) for (const d of S.players) {
       if (d.team === car.team || d.stun > 0 || (d.engaged && d.engaged.engaged === d)) continue;
       const dd = Math.hypot(d.x - car.x, d.y - car.y);
-      if (dd < P_R * 2 + (d.dive > 0 ? 9 : 3)) {
-        if (car.juke > 0 && Math.random() < (car.team === 0 ? (HARD() ? 0.5 : 0.7) : (HARD() ? 0.6 : 0.45))) { d.stun = 0.9; if (car.team === 0) popup("JUKED!", HC.yellow); dust(d.x, d.y, 6); continue; }
+      if (dd < P_R * 2 + (d.dive > 0 ? 9 : car.team === 0 ? 7 : 3)) {
+        if (car.juke > 0 && Math.random() < (car.team === 0 ? (HARD() ? 0.3 : 0.48) : (HARD() ? 0.6 : 0.45))) { d.stun = 0.6; if (car.team === 0) popup("JUKED!", HC.yellow); dust(d.x, d.y, 6); continue; }
         let p;
         if (car.team === 0) p = S.opp.tackle * (keys.sprint ? 0.95 : 1);
         else p = human(d) ? (d.dive > 0 ? 0.96 : 0.82) : TK0();
         if (Math.random() < p) { tackled(car, d); return; }
-        d.stun = 0.8; dust(d.x, d.y, 10); sfx.tackle();
+        d.stun = car.team === 0 ? 0.45 : 0.8; car.vx *= 0.5; car.vy *= 0.5; dust(d.x, d.y, 10); sfx.tackle();
         popup("BROKEN TACKLE!", car.team === 0 ? HC.green : "#ff8a80");
       }
     }
@@ -1367,20 +1378,21 @@ const FootballGame = (() => {
     let dd = 1e9, dman = null;
     for (const d of S.players) if (d.team !== o) { const q = Math.hypot(d.x - b.x, d.y - b.y); if (q < dd) { dd = q; dman = d; } }
     const humanDef = o === 1 && dman === S.ctrl;
-    const catchP = (dd > 40 ? 0.97 : dd > 22 ? 0.8 : 0.5) * (o === 1 ? (HARD() ? 1.02 : 0.92) : 1) * (humanDef && dd < 26 ? 0.6 : 1);
-    if (rd < 42 && Math.random() < catchP) {
+    const catchP = o === 0 ? (dd > 45 ? 0.93 : dd > 24 ? 0.6 : 0.3) : (dd > 40 ? 0.97 : dd > 22 ? 0.8 : 0.5) * (HARD() ? 1.02 : 0.92) * (humanDef && dd < 26 ? 0.6 : 1);
+    if (rd < (o === 0 ? 34 : 42) && Math.random() < catchP) {
       b.state = "held"; b.holder = r; S.carrier = r; S.trail = [];
       sfx.catch();
       if (o === 0) { S.stats.comp++; S.ctrl = r; popup("CAUGHT!", "#bff3c4"); }
       else { popup(`${S.opp.short} catch`, "#ffcc80"); if (Math.hypot(S.ctrl.x - r.x, S.ctrl.y - r.y) > 140) switchDefender(false); }
       return;
     }
-    const intP = (o === 0 ? 0.3 * S.opp.cover : humanDef ? 0.65 : 0.3) * (dd < 22 ? 1 : 0);
+    const intP = o === 0 ? (dd < 24 ? 0.42 * S.opp.cover : dd < 40 ? 0.15 : 0) : (humanDef ? 0.65 : 0.3) * (dd < 22 ? 1 : 0);
     if (Math.random() < intP) {
       const spot = clamp(100 - yardOf(b.y), 1, 99);
       if (o === 0) { sfx.bad(); popup("INTERCEPTED!", "#ff8a80", true); }
       else { sfx.good(); S.stats.ints++; popup("INTERCEPTION!!", HC.yellow, true, dman ? `#${dman.num} picks it off!` : ""); for (let i = 0; i < 3; i++) setTimeout(() => S && firework(), i * 200); }
       b.state = "dead"; S.phase = "result"; S.phaseT = 1.8;
+      if (S.conv === "live") { S.conv = null; S.after = () => thenDo(2, () => changePoss(1, 25)); return; }
       S.after = () => thenDo(20, () => changePoss(1 - o, spot));
     } else {
       if (o === 0) sfx.bad(); else sfx.good();
@@ -1415,7 +1427,12 @@ const FootballGame = (() => {
     if (S.phase === "msg") { S.afterMsg = fn; return; }
     fn();
   }
+  function convFail() {
+    S.conv = null; sfx.bad(); popup("2-POINT TRY FAILS", "#ff8a80", true);
+    S.phase = "result"; S.phaseT = 1.4; S.after = () => thenDo(2, () => changePoss(1, 25));
+  }
   function nextDown(newYard, clockUse) {
+    if (S.conv === "live") return convFail();
     const gained = newYard - S.los;
     S.los = Math.round(newYard);
     if (gained >= S.toGo) { S.down = 1; S.toGo = Math.min(10, 100 - S.los); popup(S.poss === 0 ? "FIRST DOWN!" : `${S.opp.short} first down`, S.poss === 0 ? HC.yellow : "#ffcc80", S.poss === 0); if (S.poss === 0) sfx.good(); }
@@ -1451,20 +1468,29 @@ const FootballGame = (() => {
   }
   function touchdown(car) {
     const t = car.team;
+    if (S.conv === "live") {
+      S.conv = null; S.score[0] += 2; sfx.td(); popup("2-POINT CONVERSION!", HC.yellow, true, "+2");
+      for (let i = 0; i < 5; i++) setTimeout(() => S && firework(), i * 220);
+      S.phase = "result"; S.phaseT = 2; S.after = () => thenDo(2, () => changePoss(1, 25)); return;
+    }
     S.score[t] += 6;
     S.phase = "result"; S.phaseT = 2.4;
     if (t === 0) {
       S.stats.tds++; sfx.td(); popup("TOUCHDOWN!!", HC.yellow, true, `#${car.num} scores!`);
       for (let i = 0; i < 140; i++) S.fx.push({ x: R(0, W), y: R(-H, 0), vx: R(-40, 40), vy: R(80, 200), r: R(0, TAU), vr: R(-8, 8), c: LCOLS[RI(0, 6)], life: 4 });
       for (let i = 0; i < 6; i++) setTimeout(() => S && firework(), i * 250);
-      S.after = () => thenDo(10, () => startKick("pat"));
+      S.after = () => thenDo(10, () => { S.conv = "choose"; S.los = 98; S.down = 1; S.toGo = 2; S.phase = "call"; S.callIdx = 0; setupPlay("run"); S.phase = "call"; });
     } else {
-      sfx.bad(); const pat = Math.random() < 0.94; if (pat) S.score[1] += 1;
-      popup(`${S.opp.short} TOUCHDOWN`, "#ff8a80", true, pat ? "extra point good" : "extra point missed!");
+      sfx.bad();
+      let sub;
+      if (Math.random() < (HARD() ? 0.35 : 0.15)) { const ok = Math.random() < 0.5; if (ok) S.score[1] += 2; sub = ok ? "went for 2 — GOOD" : "went for 2 — STOPPED!"; }
+      else { const pat = Math.random() < 0.94; if (pat) S.score[1] += 1; sub = pat ? "extra point good" : "extra point missed!"; }
+      popup(`${S.opp.short} TOUCHDOWN`, "#ff8a80", true, sub);
       S.after = () => thenDo(10, () => changePoss(0, 25));
     }
   }
   function safety() {
+    if (S.conv === "live") return convFail();
     const def = 1 - S.poss; S.score[def] += 2;
     popup("SAFETY!", def === 0 ? HC.green : "#ff8a80", true, "+2");
     S.phase = "result"; S.phaseT = 1.6; S.after = () => thenDo(10, () => changePoss(def, 30));
@@ -1761,13 +1787,13 @@ const FootballGame = (() => {
     { const bx = S.poss === 0 ? x + 130 : x + w - 130; ctx.save(); ctx.translate(bx, y + 33); ctx.rotate(-0.5); ctx.fillStyle = "#8b4513"; ctx.beginPath(); ctx.ellipse(0, 0, 9, 5.5, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-3, 0); ctx.lineTo(3, 0); ctx.stroke(); ctx.restore(); }
     txt(S.quarter === 5 ? "OT" : `Q${S.quarter}  ${fmtClock(S.clock)}`, W / 2, y + 28, 18, "#fff", "center", 4);
     ctx.font = "bold 13px Arial"; ctx.fillStyle = "#ffd54f"; ctx.textAlign = "center";
-    ctx.fillText(S.phase === "kick" ? (S.kick && S.kick.kind === "pat" ? "EXTRA POINT" : "FIELD GOAL") : `${S.poss === 0 ? "" : S.opp.short + ": "}${ord(Math.min(4, S.down))} & ${S.los + S.toGo >= 100 ? "GOAL" : S.toGo}  •  ${spotText(S.los)}`, W / 2, y + 50);
+    ctx.fillText(S.phase === "kick" ? (S.kick && S.kick.kind === "pat" ? "EXTRA POINT" : "FIELD GOAL") : S.conv ? "2-POINT TRY  •  from the 2" : `${S.poss === 0 ? "" : S.opp.short + ": "}${ord(Math.min(4, S.down))} & ${S.los + S.toGo >= 100 ? "GOAL" : S.toGo}  •  ${spotText(S.los)}`, W / 2, y + 50);
   }
   function drawCall() {
     const opts = callOptions();
     const cw = Math.min(190, (W - 60) / opts.length - 10), tot = opts.length * (cw + 10) - 10, x0 = W / 2 - tot / 2, y = H - 150;
     ctx.fillStyle = "rgba(19,33,63,.75)"; rr(ctx, x0 - 16, y - 46, tot + 32, 182, 18); ctx.fill();
-    txt(S.poss === 0 ? "OFFENSE — PICK A PLAY" : `DEFENSE — ${S.opp.short} HAVE THE BALL`, W / 2, y - 18, 18, S.poss === 0 ? "#fff" : "#ffcc80", "center", 4);
+    txt(S.conv === "choose" ? "TOUCHDOWN! KICK IT OR GO FOR 2?" : S.conv === "live" ? "2-POINT TRY — PICK A PLAY" : S.poss === 0 ? "OFFENSE — PICK A PLAY" : `DEFENSE — ${S.opp.short} HAVE THE BALL`, W / 2, y - 18, 18, S.poss === 0 ? "#fff" : "#ffcc80", "center", 4);
     S.callBtns = [];
     opts.forEach((o, i) => {
       const x = x0 + i * (cw + 10), on = i === S.callIdx, bob = on ? Math.sin(S.t * 6) * 3 : 0;
