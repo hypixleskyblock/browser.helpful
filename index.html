@@ -3477,6 +3477,11 @@ const RaceGame = (() => {
     { name: "SUNNY", color: "#f9ab00", dark: "#c27c00", light: "#fde293", helmet: "#7b1fa2", num: "4" },
   ];
 
+  // 😈 ETHAN — the boss. Faster than you, never slows down, and he LOVES throwing shells.
+  const ETHAN = { name: "ETHAN", color: "#1b1033", dark: "#000000", light: "#b388ff", helmet: "#d500f9", num: "13", boss: true };
+  const BOSS = () => MENU.mode === 3;
+  let ethanWins = 0;
+  try { ethanWins = +localStorage.getItem("hughgleBeatEthan") || 0; } catch (e) {}
   function newKart(def, idx, lane, isPlayer) {
     const i = wrap(idx);
     return {
@@ -3498,8 +3503,10 @@ const RaceGame = (() => {
     if (CUP && CUP.race > 0) order = RACERS.map((r, i) => i).sort((a, b) => (CUP.points[RACERS[a].name] || 0) - (CUP.points[RACERS[b].name] || 0));
     order.forEach((ri, k) => {
       const row = k >> 1, col = k & 1;
-      karts.push(newKart(RACERS[ri], -10 - row * 7 - col * 3, col ? 45 : -45, ri === 0));
+      const def = BOSS() && ri === 5 ? ETHAN : RACERS[ri];
+      karts.push(newKart(def, -10 - row * 7 - col * 3, col ? 45 : -45, ri === 0));
     });
+    if (BOSS()) for (const k of karts) { if (k.boss) { k.ai.skill = 1.2; k.ai.boss = true; k.ethanItemT = 4; } else if (k.ai && !k.isPlayer) k.ai.skill *= 0.92; }
     S = {
       mode, t: 0, raceT: 0, countdown: 3.6, started: false, karts, player: karts.find(k => k.isPlayer),
       boxes: [], hazards: [], shells: [], particles: [], skids: [], popups: [], fx: [],
@@ -3557,14 +3564,14 @@ const RaceGame = (() => {
     if (k === "drift") tryDrift(S.player, steerInput());
   }
   const steerInput = () => (keys.right || touch.right ? 1 : 0) - (keys.left || touch.left ? 1 : 0);
-  function startRace() { au(); reset("race"); startEngine(); }
-  function menuRows() { return MENU.mode === 1 ? ["mode", "track", "cc"] : ["mode", "cc"]; }
+  function startRace() { au(); reset("race"); startEngine(); if (BOSS()) { popup("😈 ETHAN BOSS LEVEL", "#e040fb", true, "finish ahead of ETHAN to win"); } }
+  function menuRows() { return MENU.mode === 1 ? ["mode", "track", "cc"] : MENU.mode === 3 ? ["mode"] : ["mode", "cc"]; }
   function menuKey(k) {
     const rows = menuRows();
     if (k === "up" || k === "down") { MENU.row = (MENU.row + (k === "up" ? -1 : 1) + rows.length) % rows.length; tone(660, 0.05, "square", 0.04); return; }
     if (k === "left" || k === "right") {
       const d = k === "left" ? -1 : 1, row = rows[MENU.row];
-      if (row === "mode") { MENU.mode = (MENU.mode + d + 3) % 3; MENU.row = 0; if (MENU.mode === 2) { loadRandom(); reset("title"); } else previewTrack(MENU.mode === 0 ? 0 : MENU.track); }
+      if (row === "mode") { MENU.mode = (MENU.mode + d + 4) % 4; MENU.row = 0; if (MENU.mode === 2) { loadRandom(); reset("title"); } else previewTrack(MENU.mode === 0 ? 0 : MENU.mode === 3 ? 2 : MENU.track); }
       if (row === "track") { MENU.track = (MENU.track + d + THEMES.length) % THEMES.length; previewTrack(MENU.track); }
       if (row === "cc") MENU.cc = (MENU.cc + d + CC.length) % CC.length;
       tone(880, 0.05, "square", 0.04);
@@ -3576,6 +3583,7 @@ const RaceGame = (() => {
   function beginFromMenu() {
     if (MENU.mode === 0) { CUP = { race: 0, points: {}, last: {} }; RACERS.forEach(r => CUP.points[r.name] = 0); loadTrack(0); }
     else if (MENU.mode === 2) { CUP = null; if (!TH.sky) loadRandom(); }
+    else if (MENU.mode === 3) { CUP = null; MENU.cc = 2; loadTrack(2); }
     else { CUP = null; loadTrack(MENU.track); }
     startRace();
   }
@@ -3583,7 +3591,7 @@ const RaceGame = (() => {
     if (CUP.race < THEMES.length - 1) { CUP.race++; loadTrack(CUP.race); startRace(); }
     else { S.mode = "podium"; S.podT = 0; stopEngine(); finishCup(); }
   }
-  function toMenu() { CUP = null; stopEngine(); if (MENU.mode === 2) loadRandom(); else loadTrack(MENU.mode === 0 ? 0 : MENU.track); reset("title"); }
+  function toMenu() { CUP = null; stopEngine(); if (MENU.mode === 2) loadRandom(); else loadTrack(MENU.mode === 0 ? 0 : MENU.mode === 3 ? 2 : MENU.track); reset("title"); }
   function raceAgain() { if (MENU.mode === 2 && TH.sky) loadRandom(); startRace(); }
   function cupStandings() { return RACERS.map(r => ({ name: r.name, color: r.color, pts: CUP.points[r.name] || 0, me: r.name === "HUGH" })).sort((a, b) => b.pts - a.pts); }
   function finishCup() {
@@ -3618,6 +3626,7 @@ const RaceGame = (() => {
   function giveBoost(k, t) { k.boost = Math.max(k.boost, t); k.v = Math.max(k.v, 520); if (k.isPlayer) { sfx.boost(); S.shake = Math.max(S.shake, 2); } }
   function spinOut(k, t, why) {
     if (k.star > 0 || k.invuln > 0 || k.finished) return false;
+    if (k.boss) { t *= 0.4; if (why && /banana/i.test(why) && Math.random() < 0.6) return false; }
     const lost = Math.min(3, k.coins); k.coins -= lost;
     for (let n = 0; n < lost; n++) part(k.x, k.y, R(-160, 160), R(-160, 160), 0.7, 5, "#ffd54f", { glow: true });
     k.spin = t; k.spinDir = Math.random() < 0.5 ? -1 : 1; k.drift = 0; k.driftCharge = 0; k.boost = 0; k.v *= 0.35; k.invuln = t + 0.6;
@@ -3841,6 +3850,17 @@ const RaceGame = (() => {
     // rubber banding against the player
     const gap = (k.total - S.player.total) / T.N;
     ai.rubber = gap > 0.12 ? 0.9 : gap < -0.12 ? 1.07 : 1;
+    if (ai.boss) {
+      ai.rubber = gap < -0.02 ? 1.12 : 1.02;        // never lets up, rockets back if you pass him
+      if (S.mode === "race" && S.started) {
+        k.ethanItemT -= dt;
+        if (k.ethanItemT <= 0 && !k.item && k.roulette <= 0) {
+          const ahead = S.player.total > k.total;
+          k.item = ahead ? (Math.random() < 0.7 ? "seeker" : "bolt") : (Math.random() < 0.6 ? "banana" : "shell"); k.itemCount = 1; k.itemUseT = R(0.3, 1);
+          k.ethanItemT = R(4.5, 7);
+        }
+      }
+    }
     if (S.mode === "title") ai.rubber = 1;
     // AI drifts through long bends
     if (!TH.sky && bend > 0.6 && k.v > 330 && !k.drift && Math.random() < dt * 2) tryDrift(k, Math.sign(st.steer));
@@ -3979,6 +3999,16 @@ const RaceGame = (() => {
   function playerFinished(k) {
     sfx.win(); S.flash = 1;
     const place = k.finishPlace;
+    if (BOSS()) {
+      const ethan = S.karts.find(q => q.boss);
+      S.beatEthan = !ethan.finished;
+      if (S.beatEthan) {
+        ethanWins++; try { localStorage.setItem("hughgleBeatEthan", ethanWins); } catch (e) {}
+        popup("YOU BEAT ETHAN!!!", HC.yellow, true, "the boss is DOWN");
+        for (let i = 0; i < 16; i++) setTimeout(() => S && launchFirework(), i * 200);
+      } else popup("ETHAN WINS 😈", "#e040fb", true, "so close… try again");
+      return;
+    }
     popup(place === 1 ? "YOU WIN!" : `${ord(place)} PLACE!`, place === 1 ? HC.yellow : "#fff", true, `Time ${fmt(k.finishTime)}`);
     if (place === 1) for (let i = 0; i < 6; i++) setTimeout(() => S && launchFirework(), i * 250);
     if (!bestTime || k.finishTime < bestTime) { bestTime = k.finishTime; S.newBest = true; try { localStorage.setItem(bestKey(), bestTime); } catch (e) {} }
@@ -4335,11 +4365,18 @@ const RaceGame = (() => {
         c.fillStyle = HC.yellow; c.beginPath(); c.moveTo(k.x - 8, by - 2); c.lineTo(k.x + 8, by - 2); c.lineTo(k.x, by + 6); c.closePath(); c.fill();
         continue;
       }
+      if (k.boss) {
+        c.save(); c.globalCompositeOperation = "lighter";
+        const ag = c.createRadialGradient(k.x, k.y, 5, k.x, k.y, 70 + Math.sin(S.t * 8) * 8); ag.addColorStop(0, "rgba(213,0,249,.45)"); ag.addColorStop(1, "rgba(213,0,249,0)");
+        c.fillStyle = ag; c.beginPath(); c.arc(k.x, k.y, 80, 0, TAU); c.fill(); c.restore();
+        if (Math.random() < 0.4) part(k.x + R(-16, 16), k.y + R(-16, 16), R(-30, 30), R(-30, 30), 0.5, R(2, 4), Math.random() < 0.5 ? "#e040fb" : "#7c4dff", { glow: true });
+      }
       c.save(); c.translate(k.x, k.y - 40);
       c.font = "bold 13px Arial"; c.textAlign = "center"; c.textBaseline = "middle";
-      const tw = c.measureText(k.name).width + 14;
-      c.fillStyle = "rgba(19,33,63,.75)"; rr(c, -tw / 2, -10, tw, 20, 10); c.fill();
-      c.fillStyle = k.isPlayer ? HC.yellow : "#fff"; c.fillText(k.name, 0, 1);
+      const nm = k.boss ? "😈 ETHAN" : k.name;
+      const tw = c.measureText(nm).width + 14;
+      c.fillStyle = k.boss ? "rgba(120,0,160,.9)" : "rgba(19,33,63,.75)"; rr(c, -tw / 2, -10, tw, 20, 10); c.fill();
+      c.fillStyle = k.isPlayer ? HC.yellow : "#fff"; c.fillText(nm, 0, 1);
       c.restore();
     }
     c.restore();
@@ -4641,6 +4678,18 @@ const RaceGame = (() => {
     const p = S.player;
     if (S.mode === "title") return drawTitle();
     if (S.mode === "podium") return drawPodium();
+    if (BOSS() && S.mode === "race") {
+      const e = S.karts.find(q => q.boss);
+      if (e) {
+        const gap = (e.total - p.total) * T.step / 10;   // metres-ish
+        const ahead = gap > 0, w = 300, x = W / 2 - w / 2, y = 14;
+        ctx.fillStyle = "rgba(40,0,60,.85)"; rr(ctx, x, y, w, 46, 14); ctx.fill();
+        ctx.strokeStyle = "#e040fb"; ctx.lineWidth = 2.5; rr(ctx, x, y, w, 46, 14); ctx.stroke();
+        ctx.font = "900 13px Arial"; ctx.textAlign = "center"; ctx.fillStyle = "#e040fb"; ctx.fillText("😈 ETHAN BOSS LEVEL", W / 2, y + 18);
+        ctx.font = "bold 14px Arial"; ctx.fillStyle = ahead ? "#ff8a80" : "#69f0ae";
+        ctx.fillText(ahead ? `Ethan is ${Math.round(gap)} m AHEAD` : `You're ${Math.round(-gap)} m ahead — he's coming…`, W / 2, y + 37);
+      }
+    }
     // position
     const place = p.place + 1;
     const pc = place === 1 ? HC.yellow : place === 2 ? "#e0e0e0" : place === 3 ? "#ffab76" : "#fff";
@@ -4751,7 +4800,7 @@ const RaceGame = (() => {
     ctx.font = "italic 13px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
     ctx.fillText(`A Hughgle Doodle  •  Summer Games  •  ${LAPS} laps a race vs 5 racers`, W / 2, py + 124);
     // kart lineup
-    RACERS.forEach((r, i) => {
+    (BOSS() ? [...RACERS.slice(0, 5), ETHAN] : RACERS).forEach((r, i) => {
       const k = { ...r, x: W / 2 - 200 + i * 80, y: py + 158, a: -Math.PI / 2 + Math.sin(S.t * 2 + i) * 0.15, steer: 0, drift: 0, isPlayer: i === 0 };
       drawKart(ctx, k, 0.95);
       ctx.font = "bold 10px Arial"; ctx.fillStyle = i === 0 ? HC.red : "#5f6368"; ctx.textAlign = "center"; ctx.fillText(r.name, k.x, py + 200);
@@ -4766,7 +4815,7 @@ const RaceGame = (() => {
       if (on) { ctx.strokeStyle = HC.blue; ctx.lineWidth = 2.5; rr(ctx, px + 30, y, pw - 60, 36, 12); ctx.stroke(); }
       ctx.font = "900 13px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "left"; ctx.fillText(labels[row], px + 46, y + 23);
       let val = "";
-      if (row === "mode") val = MENU.mode === 0 ? "🏆 HUGHGLE CUP  (all 3 tracks)" : MENU.mode === 1 ? "🏁 SINGLE RACE" : "🌈 RANDOM ROAD  (new sky track + jumps!)";
+      if (row === "mode") val = MENU.mode === 0 ? "🏆 HUGHGLE CUP  (all 3 tracks)" : MENU.mode === 1 ? "🏁 SINGLE RACE" : MENU.mode === 2 ? "🌈 RANDOM ROAD  (new sky track + jumps!)" : `😈 ETHAN BOSS LEVEL  (150cc, nearly impossible)${ethanWins ? "  ✔ beaten " + ethanWins + "×" : ""}`;
       if (row === "track") val = `${THEMES[MENU.track].icon} ${THEMES[MENU.track].name}`;
       if (row === "cc") val = CC[MENU.cc].name + (MENU.cc === 0 ? "  (chill)" : MENU.cc === 2 ? "  (super fast!)" : "");
       ctx.font = "900 15px Arial"; ctx.fillStyle = on ? "#1a73e8" : "#202124"; ctx.textAlign = "center"; ctx.fillText(`◀  ${val}  ▶`, px + pw / 2 + 30, y + 24);
@@ -4800,9 +4849,9 @@ const RaceGame = (() => {
     hughgleWord(W / 2, py + 46, 30);
     const me = S.results.findIndex(r => r.me) + 1;
     ctx.textAlign = "center"; ctx.font = "900 19px Arial"; ctx.fillStyle = me === 1 ? "#e37400" : "#202124";
-    ctx.fillText(me === 1 ? `🏆 YOU WON ${TH.name.toUpperCase()}!` : `You finished ${ord(me)} at ${TH.name}`, W / 2, py + 76);
+    ctx.fillText(BOSS() ? (S.beatEthan ? "😱 YOU BEAT ETHAN — LEGEND!" : "😈 ETHAN WINS. Try again?") : me === 1 ? `🏆 YOU WON ${TH.name.toUpperCase()}!` : `You finished ${ord(me)} at ${TH.name}`, W / 2, py + 76);
     ctx.font = "bold 12px Arial"; ctx.fillStyle = "#80868b";
-    ctx.fillText(CUP ? `HUGHGLE CUP  •  RACE ${CUP.race + 1} of ${THEMES.length}  •  ${CC[MENU.cc].name}` : `SINGLE RACE  •  ${CC[MENU.cc].name}`, W / 2, py + 96);
+    ctx.fillText(CUP ? `HUGHGLE CUP  •  RACE ${CUP.race + 1} of ${THEMES.length}  •  ${CC[MENU.cc].name}` : (BOSS() ? `ETHAN BOSS LEVEL  •  150cc  •  you've beaten him ${ethanWins}×` : `SINGLE RACE  •  ${CC[MENU.cc].name}`), W / 2, py + 96);
     const rows = CUP ? cupStandings().map(s => ({ ...s, res: S.results.find(r => r.name === s.name) })) : S.results;
     const top = CUP ? 132 : 112;
     if (CUP) { ctx.font = "900 12px Arial"; ctx.fillStyle = "#1a73e8"; ctx.textAlign = "left"; ctx.fillText("CUP STANDINGS", px + 34, py + 120); ctx.textAlign = "right"; ctx.fillText("THIS RACE", px + pw - 96, py + 120); ctx.fillText("TOTAL", px + pw - 34, py + 120); }
