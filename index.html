@@ -1030,7 +1030,7 @@ const FootballGame = (() => {
     else goCall();
   }
   function hardify(o) {
-    if (ETHAN()) return { ...o, ...TEAM_ETHAN, speed: 1.24, tackle: 0.995, cover: 1.5, sim: 1 };
+    if (ETHAN()) return { ...o, ...TEAM_ETHAN, speed: 1.06, tackle: 0.995, cover: 1.45, sim: 1 };
     if (!HARD()) return o;
     // 🔥 HARD MODE: faster, stickier, smarter — and their name gets scarier
     return { ...o, speed: o.speed * 1.08, tackle: Math.min(0.98, o.tackle + 0.06), cover: o.cover + 0.12, sim: o.sim + 0.2 };
@@ -1101,6 +1101,7 @@ const FootballGame = (() => {
       { id: "two", name: "GO FOR 2!", icon: "✌", desc: "Score from the 2 — 2 points or nothing" },
     ];
     const o = [{ id: "run", name: "RUN", icon: "🏃", desc: "Hand it to the running back" }, { id: "pass", name: "SHORT PASS", icon: "🎯", desc: "Slant, out & flat routes" }, { id: "deep", name: "DEEP BOMB", icon: "🚀", desc: "Go routes — big gain or bust" }];
+    if (S.deepOK === false && !S.conv) o.pop();
     if (S.down === 4 && !S.conv) {
       o.push({ id: "punt", name: "PUNT", icon: "🦵", desc: "Kick it away" });
       const dist = 100 - S.los + 17;
@@ -1167,7 +1168,12 @@ const FootballGame = (() => {
     if (id === "punt") return doPunt();
     if (id === "fg") return startKick("fg");
     const r = Math.random(); S.defCall = r < 0.25 ? "blitz" : r < 0.45 ? "prevent" : "base";
+    if (ETHAN() && id === "deep") S.defCall = "blitz";
     setupPlay(id);
+    if (ETHAN() && id === "deep") {
+      const L = posY(S.los);
+      for (const p of S.players) if (p.team === 1 && (p.role === "DL" || p.role === "LB")) { p.y = L - 8; p.rushBoost = true; }
+    }
     S.phase = "presnap"; S.phaseT = 0.9;
   }
 
@@ -1289,7 +1295,7 @@ const FootballGame = (() => {
             let best = null, bd = p.role === "OL" ? 140 : 200;
             for (const d of S.players) { if (d.team === o || d.engaged || d.stun > 0 || human(d)) continue; const dd = Math.hypot(d.x - p.x, d.y - p.y); if (dd < bd) { bd = dd; best = d; } }
             p.engaged = null;
-            if (best) { moveToward(p, best.x, best.y - dir * 8, base * 0.95, dt); if (bd < 28) { p.engaged = best; best.engaged = p; const str = o === 0 ? S.opp.tackle : TK0(); best.engT = (o === 0 ? R(0.45, 1.5) : R(1.1, 3.0)) / (str + 0.3); } }
+            if (best) { moveToward(p, best.x, best.y - dir * 8, base * 0.95, dt); if (bd < 28) { p.engaged = best; best.engaged = p; const str = o === 0 ? S.opp.tackle : TK0(); best.engT = (o === 0 ? (ETHAN() ? R(0.15, 0.6) : R(0.45, 1.5)) : R(1.1, 3.0)) / (str + 0.3); } }
             else if (p.role === "OL") moveToward(p, p.x, L + back * 6, 120, dt);
           } else { const d = p.engaged; moveToward(p, d.x, d.y - dir * 10, 120, dt); }
         } else if (p.route) {
@@ -1314,7 +1320,7 @@ const FootballGame = (() => {
         if (b.state === "air") { const f = b.flight; tx = p.role === "DL" ? b.x : f.x1; ty = p.role === "DL" ? b.y : f.y1; }
         else if (carrier && carrier.role === "QB" && play.kind !== "run" && !play.thrown) {
           const rush = p.role === "DL" || (call === "blitz" && (p.role === "LB" || p.role === "S"));
-          if (rush) { tx = carrier.x; ty = carrier.y; }
+          if (rush) { tx = carrier.x; ty = carrier.y; if (p.rushBoost) { moveToward(p, tx, ty, 300, dt, 1500); if (p.engaged && p.engaged.engaged === p && Math.random() < dt * 3) { p.engaged.engaged = null; p.engaged.stun = 0.5; p.engaged = null; } continue; } }
           else if (p.mark && call !== "blitz") { tx = p.mark.x + (p.mark.x > 0 ? -12 : 12); ty = p.mark.y + dir * 26 / cover; }
           else if (p.mark) { tx = p.mark.x; ty = p.mark.y + dir * 12; }
           else if (p.role === "LB") { tx = p.x; ty = L + dir * (call === "prevent" ? 170 : 100); }
@@ -1456,6 +1462,7 @@ const FootballGame = (() => {
     goCall();
   }
   function goCall() {
+    S.deepOK = !ETHAN() || Math.random() < 0.25;
     if (S.poss === 1 && S.down === 4) return cpuFourth();
     S.phase = "call"; S.callIdx = 0; setupPlay("run"); S.phase = "call";
   }
@@ -1528,6 +1535,7 @@ const FootballGame = (() => {
       K.stage = "fly"; sfx.kick();
       const good = Math.abs(K.aim) < K.window && K.power >= K.need && K.power < 1.08;
       K.good = good; K.missDir = Math.abs(K.aim) >= K.window ? Math.sign(K.aim) : 0; K.short = K.power < K.need;
+      if (ETHAN() && good && Math.random() < (K.kind === "pat" ? 0.4 : 0.65)) { K.good = false; K.dodge = Math.random() < 0.5 ? -1 : 1; }
     } else if (K.stage === "done" && K.t > 0.6) finishKick();
   }
   function updateKick(dt) {
@@ -1539,6 +1547,7 @@ const FootballGame = (() => {
       if (K.flight >= 1) {
         K.stage = "done"; K.t = 0;
         if (K.good) { const pts = K.kind === "pat" ? 1 : 3; S.score[0] += pts; sfx.good(); popup(K.kind === "pat" ? "EXTRA POINT GOOD!" : "FIELD GOAL IS GOOD!", HC.green, true, `+${pts}`); for (let i = 0; i < 4; i++) setTimeout(() => S && firework(), i * 200); }
+        else if (K.dodge) { sfx.bad(); popup("THE POSTS RAN AWAY! 😈", "#e040fb", true, "Ethan's goalposts dodged your kick"); }
         else { sfx.bad(); popup(K.short ? "SHORT!" : K.missDir < 0 ? "WIDE LEFT!" : "WIDE RIGHT!", "#ff8a80", true); }
       }
     }
@@ -1842,10 +1851,21 @@ const FootballGame = (() => {
       ctx.save(); ctx.translate(sx, sy); ctx.rotate(u * 20); ctx.scale(1 - u * 0.5, 1 - u * 0.5);
       ctx.fillStyle = "#8b4513"; ctx.beginPath(); ctx.ellipse(0, 0, 14, 9, 0, 0, TAU); ctx.fill(); ctx.restore();
     }
-    // the posts (big, centred)
-    const gx = W / 2, gy = H * 0.22;
+    // the posts (big, centred) — in Ethan mode they have eyes… and legs
+    const flee = K.dodge && (K.stage === "fly" || K.stage === "done") ? K.dodge * Math.pow(clamp(K.flight, 0, 1), 1.6) * 260 : 0;
+    const gx = W / 2 + flee, gy = H * 0.22;
+    if (ETHAN()) {
+      const run = flee ? Math.sin(S.t * 30) : 0, wob = K.stage === "aim" || K.stage === "power" ? Math.sin(S.t * 5) * 6 : 0;
+      ctx.save(); ctx.translate(wob, 0);
+      ctx.strokeStyle = "#7b1fa2"; ctx.lineWidth = 5; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(gx, gy + 90); ctx.lineTo(gx - 14 + run * 12, gy + 120); ctx.moveTo(gx, gy + 90); ctx.lineTo(gx + 14 - run * 12, gy + 120); ctx.stroke();
+      for (const ex of [-12, 12]) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(gx + ex, gy + 62, 8, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = "#202124"; ctx.beginPath(); ctx.arc(gx + ex + (flee ? Math.sign(flee) * 3 : 0), gy + 63, 4, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+      ctx.save(); ctx.translate(wob, 0);
+    }
     ctx.strokeStyle = "#ffd23f"; ctx.lineWidth = 8; ctx.lineCap = "round";
     ctx.beginPath(); ctx.moveTo(gx, gy + 90); ctx.lineTo(gx, gy + 40); ctx.moveTo(gx - 70, gy + 40); ctx.lineTo(gx + 70, gy + 40); ctx.moveTo(gx - 70, gy + 40); ctx.lineTo(gx - 70, gy - 50); ctx.moveTo(gx + 70, gy + 40); ctx.lineTo(gx + 70, gy - 50); ctx.stroke();
+    if (ETHAN()) ctx.restore();
   }
   function drawCPU() {
     const C = S.cpu;
@@ -2506,6 +2526,15 @@ const HockeyGame = (() => {
     stepPuck(dt);
   }
 
+  // is the puck all the way over the goal line, inside the net? (checked every frame, however it got there)
+  function inNet(p) {
+    if (S.phase !== "play") return 0;
+    for (const side of [-1, 1]) {
+      const over = side * p.x - GL;              // how far past the goal line
+      if (over > 1 && over < ND + PK_R && Math.abs(p.y) < GW / 2 - 2) return side;
+    }
+    return 0;
+  }
   function stepPuck(dt) {
     const p = S.puck;
     if (p.ghost > 0) p.ghost -= dt;
@@ -2517,6 +2546,7 @@ const HockeyGame = (() => {
       p.vx = o.vx; p.vy = o.vy;
       if (o.stun > 0) loosePuck(o, 200);
       boards(p, PK_R);
+      { const g = inNet(p); if (g) { p.owner = null; scoreGoal(g > 0 ? 0 : 1); } }
       return;
     }
     // skating friction on the ice
@@ -2531,14 +2561,17 @@ const HockeyGame = (() => {
     if (S.phase === "play") for (const side of [-1, 1]) {
       const gx = side * GL;
       const crossed = side > 0 ? (px0 < gx && p.x >= gx) : (px0 > gx && p.x <= gx);
-      if (crossed && Math.abs(p.y) < GW / 2 - PK_R) { scoreGoal(side > 0 ? 0 : 1); return; }
+      if (crossed && Math.abs(p.y) < GW / 2 - 2) { scoreGoal(side > 0 ? 0 : 1); return; }
       // post!
-      if (crossed && Math.abs(Math.abs(p.y) - GW / 2) < PK_R + 3) { p.vx *= -0.6; p.x = px0; sfx.post(); popup("POST!", "#e0e0e0"); }
+      if (crossed && Math.abs(p.y) >= GW / 2 - 2 && Math.abs(p.y) < GW / 2 + PK_R + 3) { p.vx *= -0.6; p.x = px0; sfx.post(); popup("POST!", "#e0e0e0"); }
     }
     // board bounces
     const hb = boards(p, PK_R);
     if (hb) { const dot = p.vx * hb.nx + p.vy * hb.ny; if (dot > 0) { p.vx -= 1.75 * dot * hb.nx; p.vy -= 1.75 * dot * hb.ny; if (dot > 200) sfx.board(); } }
-    const hn = pushOutOfNet(p, PK_R);
+    { const g = inNet(p); if (g) { scoreGoal(g > 0 ? 0 : 1); return; } }
+    // the net mouth is OPEN for the puck (it used to bounce off the front of the net = "in and out, no goal")
+    const inMouth = Math.abs(p.y) < GW / 2 - 2 && Math.abs(p.x) > GL - 60;
+    const hn = inMouth ? null : pushOutOfNet(p, PK_R);
     if (hn) { const dot = p.vx * hn.nx + p.vy * hn.ny; if (dot < 0) { p.vx -= 1.6 * dot * hn.nx; p.vy -= 1.6 * dot * hn.ny; } }
 
     // a slow loose puck jammed by a goalie: he smothers it and clears it (no more stuck pucks)
