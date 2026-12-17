@@ -972,7 +972,8 @@ const FootballGame = (() => {
   ];
   const US = { name: "HUGHGLE", short: "HUG", jersey: HC.blue, dark: "#1a4fb8", helmet: HC.blue, stripe: HC.yellow, num: "#fff" };
   const QLENS = [{ name: "2:00", t: 120 }, { name: "3:00", t: 180 }, { name: "4:00", t: 240 }];
-  const MENU = { row: 0, opp: 1, len: 1 };
+  const MENU = { row: 0, opp: 1, len: 1, hard: 0 };
+  const HARD = () => MENU.hard === 1;
   let record = { w: 0, l: 0 };
   try { record = JSON.parse(localStorage.getItem("hughgleBowlRecord") || '{"w":0,"l":0}'); } catch (e) {}
 
@@ -1016,7 +1017,7 @@ const FootballGame = (() => {
   // ------------------------------------------------------------ game state
   function newGame(mode) {
     S = {
-      mode, t: 0, opp: OPPS[MENU.opp], score: [0, 0], quarter: 1, clock: QLENS[MENU.len].t,
+      mode, t: 0, opp: hardify(OPPS[MENU.opp]), hard: HARD(), score: [0, 0], quarter: 1, clock: QLENS[MENU.len].t,
       poss: 0, los: 25, toGo: 10, down: 1, phase: "call", phaseT: 0, play: null, callIdx: 0, defCall: "base",
       players: [], ball: null, carrier: null, ctrl: null, cam: { y: yardToY(25) - 150 },
       particles: [], popups: [], fx: [], trail: [], kick: null, over: false, overT: 0, paused: false,
@@ -1025,11 +1026,16 @@ const FootballGame = (() => {
     if (mode === "title") { S.demo = true; setupPlay("run"); snap(); }
     else goCall();
   }
+  function hardify(o) {
+    if (!HARD()) return o;
+    // 🔥 HARD MODE: faster, stickier, smarter — and their name gets scarier
+    return { ...o, speed: o.speed * 1.12, tackle: Math.min(0.97, o.tackle + 0.17), cover: o.cover + 0.18, sim: o.sim + 0.2 };
+  }
   // yards are counted from the team WITH the ball's own goal line (0) to the other goal (100)
   const dirOf = () => S.poss === 0 ? -1 : 1;              // which way the offense runs on screen
   const posY = yd => S.poss === 0 ? -yd * YD : -(100 - yd) * YD;
   const yardOf = y => S.poss === 0 ? -y / YD : 100 + y / YD;
-  const TK0 = () => [0, 0.8, 0.72, 0.64][MENU.opp];      // how well OUR computer defenders tackle
+  const TK0 = () => [0, 0.8, 0.72, 0.64][MENU.opp] - (HARD() ? 0.14 : 0);      // how well OUR computer defenders tackle
 
   // ------------------------------------------------------------ formation + play setup
   function mk(team, role, x, y, num) {
@@ -1128,11 +1134,12 @@ const FootballGame = (() => {
     if (k === "action" && c && S.carrier === c && c.jukeCD <= 0) juke(c);
   }
   function menuKey(k) {
-    const rows = ["opp", "len"];
-    if (k === "up" || k === "down") { MENU.row = (MENU.row + 1) % rows.length; sfx.tick(); return; }
+    const rows = ["opp", "hard", "len"];
+    if (k === "up" || k === "down") { MENU.row = (MENU.row + (k === "up" ? -1 : 1) + rows.length) % rows.length; sfx.tick(); return; }
     if (k === "left" || k === "right") {
       const d = k === "left" ? -1 : 1;
       if (rows[MENU.row] === "opp") MENU.opp = ((MENU.opp - 1 + d + 3) % 3) + 1;
+      else if (rows[MENU.row] === "hard") MENU.hard = 1 - MENU.hard;
       else MENU.len = (MENU.len + d + QLENS.length) % QLENS.length;
       sfx.tick(); return;
     }
@@ -1217,7 +1224,7 @@ const FootballGame = (() => {
     }
     const tx = clamp(p.x + ax + (p.x > HALF_W - 90 ? -60 : p.x < -HALF_W + 90 ? 60 : 0), -HALF_W + 40, HALF_W - 40);
     moveToward(p, tx, p.y + dir * 200, 275 * (p.speed || 1), dt, 1100);
-    if (p.team === 1 && p.jukeCD <= 0 && Math.random() < dt * 0.6 * S.opp.speed) { p.juke = 0.3; p.jukeCD = 1.6; }
+    if (p.team === 1 && p.jukeCD <= 0 && Math.random() < dt * (HARD() ? 1.1 : 0.6) * S.opp.speed) { p.juke = 0.3; p.jukeCD = 1.6; }
   }
 
   function updateLive(dt) {
@@ -1248,7 +1255,7 @@ const FootballGame = (() => {
         if (ix || iy) { const l = Math.hypot(ix, iy); moveToward(p, p.x + ix / l * 100, p.y + iy / l * 100, mx, dt, 1300); }
         else if (b.state === "air" && b.flight.target === p) moveToward(p, b.flight.x1, b.flight.y1, 290, dt, 1500);   // auto-run to the catch spot
         else { p.vx *= 1 - 5 * dt; p.vy *= 1 - 5 * dt; }
-        p.stamina = spr && (ix || iy) ? Math.max(0, p.stamina - dt * 0.4) : Math.min(1, p.stamina + dt * 0.18);
+        p.stamina = spr && (ix || iy) ? Math.max(0, p.stamina - dt * (HARD() ? 0.55 : 0.4)) : Math.min(1, p.stamina + dt * 0.18);
         continue;
       }
       if (isOff) {
@@ -1340,7 +1347,7 @@ const FootballGame = (() => {
       if (d.team === car.team || d.stun > 0 || (d.engaged && d.engaged.engaged === d)) continue;
       const dd = Math.hypot(d.x - car.x, d.y - car.y);
       if (dd < P_R * 2 + (d.dive > 0 ? 9 : 3)) {
-        if (car.juke > 0 && Math.random() < (car.team === 0 ? 0.7 : 0.45)) { d.stun = 0.9; if (car.team === 0) popup("JUKED!", HC.yellow); dust(d.x, d.y, 6); continue; }
+        if (car.juke > 0 && Math.random() < (car.team === 0 ? (HARD() ? 0.5 : 0.7) : (HARD() ? 0.6 : 0.45))) { d.stun = 0.9; if (car.team === 0) popup("JUKED!", HC.yellow); dust(d.x, d.y, 6); continue; }
         let p;
         if (car.team === 0) p = S.opp.tackle * (keys.sprint ? 0.95 : 1);
         else p = human(d) ? (d.dive > 0 ? 0.96 : 0.82) : TK0();
@@ -1360,7 +1367,7 @@ const FootballGame = (() => {
     let dd = 1e9, dman = null;
     for (const d of S.players) if (d.team !== o) { const q = Math.hypot(d.x - b.x, d.y - b.y); if (q < dd) { dd = q; dman = d; } }
     const humanDef = o === 1 && dman === S.ctrl;
-    const catchP = (dd > 40 ? 0.97 : dd > 22 ? 0.8 : 0.5) * (o === 1 ? 0.92 : 1) * (humanDef && dd < 26 ? 0.6 : 1);
+    const catchP = (dd > 40 ? 0.97 : dd > 22 ? 0.8 : 0.5) * (o === 1 ? (HARD() ? 1.02 : 0.92) : 1) * (humanDef && dd < 26 ? 0.6 : 1);
     if (rd < 42 && Math.random() < catchP) {
       b.state = "held"; b.holder = r; S.carrier = r; S.trail = [];
       sfx.catch();
@@ -1432,7 +1439,7 @@ const FootballGame = (() => {
     // the computer decides: go for it, kick, or punt
     setupPlay("run");
     const fg = 100 - S.los + 17;
-    if (S.toGo <= 2 && S.los >= 40) { popup(`${S.opp.short} GO FOR IT!`, "#ffcc80", true); S.phase = "call"; S.callIdx = 0; return; }
+    if ((S.toGo <= 2 && S.los >= 40) || (HARD() && S.toGo <= 4 && S.los >= 35)) { popup(`${S.opp.short} GO FOR IT!`, "#ffcc80", true); S.phase = "call"; S.callIdx = 0; return; }
     if (fg <= 47) {
       const good = Math.random() < clamp(1.05 - (fg - 20) * 0.017 + S.opp.sim * 0.2, 0.3, 0.97);
       sfx.kick(); S.phase = "result"; S.phaseT = 1.8;
@@ -1479,7 +1486,7 @@ const FootballGame = (() => {
   function startKick(kind) {
     const dist = kind === "pat" ? 20 : 100 - S.los + 17;
     S.phase = "kick";
-    S.kick = { kind, dist, stage: "aim", aim: 0, aimV: 1, power: 0, t: 0, result: null, need: clamp(0.35 + (dist - 20) / 50, 0.35, 0.98), window: clamp(0.34 - (dist - 20) * 0.0055, 0.1, 0.34), flight: 0 };
+    S.kick = { kind, dist, stage: "aim", aim: 0, aimV: 1, power: 0, t: 0, result: null, need: clamp(0.35 + (dist - 20) / 50, 0.35, 0.98), window: clamp(0.34 - (dist - 20) * 0.0055, 0.1, 0.34) * (HARD() ? 0.75 : 1), flight: 0 };
   }
   function kickPress(k) {
     const K = S.kick; if (!K || !(k === "action" || k === "enter")) return;
@@ -1529,6 +1536,7 @@ const FootballGame = (() => {
   function gameOver() {
     S.over = true; S.overT = 0; S.phase = "over";
     const won = S.score[0] > S.score[1];
+    if (won && S.hard) { record.hw = (record.hw || 0) + 1; }
     if (won) { record.w++; sfx.td(); for (let i = 0; i < 10; i++) setTimeout(() => S && firework(), i * 260); } else record.l++;
     try { localStorage.setItem("hughgleBowlRecord", JSON.stringify(record)); } catch (e) {}
   }
@@ -1743,6 +1751,7 @@ const FootballGame = (() => {
   function scoreboard() {
     const w = 480, x = W / 2 - w / 2, y = 10;
     ctx.fillStyle = "rgba(19,33,63,.9)"; rr(ctx, x, y, w, 60, 14); ctx.fill();
+    if (S.hard) { ctx.fillStyle = "#ea4335"; rr(ctx, W / 2 - 46, y + 58, 92, 20, 8); ctx.fill(); ctx.font = "900 11px Arial"; ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText("🔥 HARD MODE", W / 2, y + 72); }
     ctx.fillStyle = US.jersey; rr(ctx, x + 10, y + 12, 38, 36, 8); ctx.fill();
     ctx.fillStyle = S.opp.jersey; rr(ctx, x + w - 48, y + 12, 38, 36, 8); ctx.fill();
     ctx.font = "900 11px Arial"; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.fillText("HUG", x + 29, y + 34);
@@ -1854,7 +1863,7 @@ const FootballGame = (() => {
     panel(px, py, pw, ph);
     hughgleWord(W / 2, py + 50, 32);
     ctx.textAlign = "center"; ctx.font = "900 22px Arial"; ctx.fillStyle = won ? "#e37400" : "#202124";
-    ctx.fillText(won ? "🏈 YOU WON THE HUGHGLE BOWL!" : S.score[0] === S.score[1] ? "It's a tie!" : "Tough loss — run it back!", W / 2, py + 86);
+    ctx.fillText(won && S.hard ? "🔥 YOU BEAT HARD MODE!!" : won ? "🏈 YOU WON THE HUGHGLE BOWL!" : S.score[0] === S.score[1] ? "It's a tie!" : "Tough loss — run it back!", W / 2, py + 86);
     txt(`${S.score[0]}  –  ${S.score[1]}`, W / 2, py + 142, 46, won ? HC.yellow : "#fff", "center", 8);
     ctx.font = "bold 13px Arial"; ctx.fillStyle = "#5f6368";
     ctx.fillText(`HUGHGLE vs ${S.opp.name}`, W / 2, py + 168);
@@ -1873,13 +1882,14 @@ const FootballGame = (() => {
     }
   }
   function drawTitle() {
-    const pw = Math.min(620, W - 40), ph = 420, px = W / 2 - pw / 2, py = H / 2 - ph / 2 - 20;
+    const pw = Math.min(620, W - 40), ph = 464, px = W / 2 - pw / 2, py = H / 2 - ph / 2 - 24;
     panel(px, py, pw, ph);
+    if (HARD()) { ctx.save(); ctx.strokeStyle = "#ea4335"; ctx.lineWidth = 4; ctx.shadowColor = "#ff6d00"; ctx.shadowBlur = 18 + Math.sin(S.t * 6) * 8; rr(ctx, px, py, pw, ph, 22); ctx.stroke(); ctx.restore(); }
     hughgleWord(W / 2, py + 58, 48);
-    txt("BOWL", W / 2, py + 100, 36, "#d81b60", "center", 0);
+    txt(HARD() ? "BOWL 🔥" : "BOWL", W / 2, py + 100, 36, "#d81b60", "center", 0);
     ctx.font = "italic 13px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
     ctx.fillText("A Hughgle Doodle  •  Spring Games  •  4 quarters of football", W / 2, py + 122);
-    const rows = [["OPPONENT", `${OPPS[MENU.opp].name}  ${["", "(easy)", "(medium)", "(hard)"][MENU.opp]}`], ["QUARTERS", `${QLENS[MENU.len].name} each`]];
+    const rows = [["OPPONENT", `${OPPS[MENU.opp].name}  ${["", "(easy)", "(medium)", "(hard)"][MENU.opp]}`], ["DIFFICULTY", HARD() ? "🔥 HARD MODE  (faster, tougher, no mercy)" : "NORMAL"], ["QUARTERS", `${QLENS[MENU.len].name} each`]];
     S.menuBtns = [];
     rows.forEach(([lab, val], i) => {
       const y = py + 140 + i * 44, on = MENU.row === i;
@@ -1889,12 +1899,12 @@ const FootballGame = (() => {
       ctx.font = "900 14px Arial"; ctx.fillStyle = on ? "#1a73e8" : "#202124"; ctx.textAlign = "center"; ctx.fillText(`◀  ${val}  ▶`, px + pw / 2 + 36, y + 23);
       S.menuBtns.push({ x: px + 30, y, w: pw - 60, h: 36, row: i });
     });
-    const cy = py + 246;
+    const cy = py + 290;
     [["A / D + SPACE", "Pick a play (offense AND defense)"], ["W A S D", "Run  (SHIFT = sprint)  •  SPACE = juke"], ["1 / 2 / 3", "Throw — then YOU are the receiver"], ["Defense", "SPACE dive tackle  •  Q switch player"], ["SPACE ×2", "Aim + power for kicks"]].forEach(([k, v], i) => {
       ctx.font = "bold 13px Arial"; ctx.fillStyle = "#1a73e8"; ctx.textAlign = "right"; ctx.fillText(k, W / 2 - 14, cy + i * 20);
       ctx.font = "13px Arial"; ctx.fillStyle = "#3c4043"; ctx.textAlign = "left"; ctx.fillText(v, W / 2, cy + i * 20);
     });
-    ctx.font = "bold 12px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center"; ctx.fillText(`Your record: ${record.w} W – ${record.l} L`, W / 2, py + ph - 18);
+    ctx.font = "bold 12px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center"; ctx.fillText(`Your record: ${record.w} W – ${record.l} L${record.hw ? `   •   🔥 Hard-mode wins: ${record.hw}` : ""}`, W / 2, py + ph - 18);
     const pulse = 1 + Math.sin(S.t * 5) * 0.04;
     ctx.save(); ctx.translate(W / 2, py + ph + 34); ctx.scale(pulse, pulse);
     ctx.fillStyle = "#d81b60"; rr(ctx, -160, -24, 320, 48, 24); ctx.fill();
@@ -2001,7 +2011,8 @@ const HockeyGame = (() => {
   let canvas, ctx, W = 800, H = 600, dpr = 1, scale = 1, running = false, raf = 0, lastT = 0;
   let S = null, keys = {};
   let muted = false, audio = null;
-  const MENU = { row: 0, mode: 0, opp: 1, len: 1 };
+  const MENU = { row: 0, mode: 0, opp: 1, len: 1, easy: 0 };
+  const EASY = () => MENU.easy === 1;
   const LENS = [{ name: "1:00", t: 60 }, { name: "2:00", t: 120 }, { name: "3:00", t: 180 }];
   let PO = null; // playoffs { round }
   let cups = 0;
@@ -2060,6 +2071,11 @@ const HockeyGame = (() => {
     const oppNames = OPP_NAMES.slice((oppIdx - 1) * 3, (oppIdx - 1) * 3 + 3);
     const A = makeTeam(0, -1, MY_NAMES, 1.0), B = makeTeam(1, 1, oppNames, opp.skill);
     B.gk.skill = opp.goalie; A.gk.skill = 0.68;
+    if (EASY()) {
+      // EASY MODE: slower, sloppier opponents, a leaky goalie for them, a brick wall for you
+      for (const k of B.sk) k.skill *= 0.78;
+      B.gk.skill = opp.goalie * 0.62; A.gk.skill = 0.86;
+    }
     S = {
       mode, opp: oppIdx, t: 0, teams: [A, B], all: [...A.sk, ...B.sk], goalies: [A.gk, B.gk],
       puck: { x: 0, y: 0, vx: 0, vy: 0, owner: null, last: null, ghost: 0, trail: [], passTo: null, shotBy: null },
@@ -2113,13 +2129,14 @@ const HockeyGame = (() => {
     const c = S.ctrl;
     if (k === "shoot" && c && S.puck.owner === c && c.charge > 0 && S.phase === "play") shoot(c, clamp(c.charge, 0, 1));
   }
-  function menuRows() { return MENU.mode === 0 ? ["mode", "len"] : ["mode", "opp", "len"]; }
+  function menuRows() { return MENU.mode === 0 ? ["mode", "diff", "len"] : ["mode", "diff", "opp", "len"]; }
   function menuKey(k) {
     const rows = menuRows();
     if (k === "up" || k === "down") { MENU.row = (MENU.row + (k === "up" ? -1 : 1) + rows.length) % rows.length; tone(660, 0.05, "square", 0.04); return; }
     if (k === "left" || k === "right") {
       const d = k === "left" ? -1 : 1, row = rows[MENU.row];
       if (row === "mode") { MENU.mode = (MENU.mode + 1) % 2; MENU.row = 0; }
+      if (row === "diff") MENU.easy = 1 - MENU.easy;
       if (row === "opp") MENU.opp = ((MENU.opp - 1 + d + 3) % 3) + 1;
       if (row === "len") MENU.len = (MENU.len + d + LENS.length) % LENS.length;
       tone(880, 0.05, "square", 0.04); return;
@@ -2280,7 +2297,7 @@ const HockeyGame = (() => {
         const angleOK = Math.abs(k.y) < 220;
         if (dGoal < 360 && angleOK && Math.random() < 0.55 * sk) {
           k.face = Math.atan2(R(-30, 30) - k.y, theirGoalX - k.x);
-          shoot(k, R(0.45, 1));
+          shoot(k, k.team === 1 && EASY() ? R(0.3, 0.7) : R(0.45, 1));
         } else if (pressure > 0 && Math.random() < 0.45) passPuck(k);
       }
     } else if (owner && owner.team === k.team) {
@@ -2300,7 +2317,7 @@ const HockeyGame = (() => {
         if (owner && owner.team !== k.team) {
           const d = Math.hypot(owner.x - k.x, owner.y - k.y);
           // poke check / body check
-          const poke = (k.team === 1 ? TEAMS[S.opp].poke : 0.8);
+          const poke = (k.team === 1 ? TEAMS[S.opp].poke * (EASY() ? 0.45 : 1) : 0.8);
           if (d < 36 && Math.random() < dt * 1.4 * poke) { loosePuck(owner, 220); spray(owner.x, owner.y, 0, 6, 100); tone(500, 0.05, "square", 0.04); }
           if (d < 90 && d > 40 && k.checkCD <= 0 && Math.random() < dt * 0.9 * poke) { k.face = Math.atan2(owner.y - k.y, owner.x - k.x); bodyCheck(k); }
         }
@@ -2354,9 +2371,20 @@ const HockeyGame = (() => {
       p.x = g.x + Math.cos(g.face) * 18; p.y = g.y + Math.sin(g.face) * 18; p.vx = p.vy = 0;
       if (g.hold <= 0) {
         // outlet pass to an open teammate
-        const mates = teamOf(g.team).sk; const m = mates[RI(0, 2)];
-        const a = Math.atan2(m.y - g.y, m.x - g.x), spd = 560;
-        p.owner = null; p.vx = Math.cos(a) * spd; p.vy = Math.sin(a) * spd; p.passTo = m; p.last = g; p.ghost = 0.25; sfx.pass();
+        const opps = teamOf(1 - g.team).sk;
+        let m = null, bs = -1e9;
+        for (const q of teamOf(g.team).sk) {
+          const d = Math.hypot(q.x - g.x, q.y - g.y); if (d < 120 || q.stun > 0) continue;
+          let sc = -Math.abs(d - 320) * 0.3;
+          for (const o of opps) { const od = distToSeg(o.x, o.y, g.x, g.y, q.x, q.y); if (od < 50) sc -= (50 - od) * 8; }
+          if (sc > bs) { bs = sc; m = q; }
+        }
+        const a = m ? Math.atan2(m.y - g.y, m.x - g.x) : (-g.side < 0 ? Math.PI : 0) + (g.y >= 0 ? 0.5 : -0.5) * -g.side;   // nobody open: chip it up the boards
+        const spd = m ? clamp(380 + Math.hypot(m.x - g.x, m.y - g.y) * 0.9, 460, 760) : 620;
+        p.x = g.x - g.side * 30; p.y = g.y;
+        p.owner = null; p.vx = Math.cos(a) * spd; p.vy = Math.sin(a) * spd; p.passTo = m; p.last = g; p.ghost = 0.35; sfx.pass();
+        for (const q of S.all) if (q !== m && Math.hypot(q.x - g.x, q.y - g.y) < 110) q.pickCD = Math.max(q.pickCD, 0.4);   // let the outlet get out of the crease
+        if (m && m.team === 0 && S.mode === "game") { S.ctrl = m; S.switchCD = 1.2; }
       }
     }
   }
@@ -2479,8 +2507,18 @@ const HockeyGame = (() => {
     const hn = pushOutOfNet(p, PK_R);
     if (hn) { const dot = p.vx * hn.nx + p.vy * hn.ny; if (dot < 0) { p.vx -= 1.6 * dot * hn.nx; p.vy -= 1.6 * dot * hn.ny; } }
 
+    // a slow loose puck jammed by a goalie: he smothers it and clears it (no more stuck pucks)
+    const pspd = Math.hypot(p.vx, p.vy);
+    p.stillT = pspd < 60 ? (p.stillT || 0) + dt : 0;
+    if (S.phase === "play" && p.ghost <= 0) for (const g of S.goalies) {
+      if (g.hold > 0) continue;
+      const d = Math.hypot(p.x - g.x, p.y - g.y);
+      if (d < 22) { const a = Math.atan2(p.y - g.y, p.x - g.x); p.x = g.x + Math.cos(a) * 22; p.y = g.y + Math.sin(a) * 22; }
+      if (pspd < 120 && d < 52 && (p.stillT > 0.5 || d < 34)) { g.hold = 0.7; p.vx = p.vy = 0; p.stillT = 0; p.passTo = null; }
+    }
     // goalie saves
     if (p.ghost <= 0 && S.phase === "play") for (const g of S.goalies) {
+      if (g.hold > 0) continue;   // he's already got it — don't re-grab every frame (that was the stuck-puck bug)
       const dx = p.x - g.x, dy = p.y - g.y, d = Math.hypot(dx, dy);
       if (d < 26) {
         const spd = Math.hypot(p.vx, p.vy);
@@ -2503,7 +2541,7 @@ const HockeyGame = (() => {
       for (const k of S.all) {
         if (k.pickCD > 0 || k.stun > 0) continue;
         const sPt = stickPt(k), d = Math.hypot(sPt.x - p.x, sPt.y - p.y);
-        const reach = 27 + (p.passTo === k ? 10 : 0);
+        const reach = 27 + (p.passTo === k ? 10 : 0) + (p.stillT > 1 ? 16 : 0);
         const spd = Math.hypot(p.vx, p.vy);
         if (d < reach && (spd < 950 || p.passTo === k) && d < bd) { best = k; bd = d; }
       }
@@ -2517,6 +2555,11 @@ const HockeyGame = (() => {
     }
     // goalie holding
     for (const g of S.goalies) if (g.hold > 0) { p.owner = null; }
+    if (S.phase === "play" && !p.owner && p.stillT > 3.5 && !S.goalies.some(g => g.hold > 0)) {
+      // still stuck somewhere? drop it to the closest skater's stick
+      const k = S.all.filter(q => q.stun <= 0).reduce((a, b) => Math.hypot(a.x - p.x, a.y - p.y) < Math.hypot(b.x - p.x, b.y - p.y) ? a : b);
+      p.owner = k; p.last = k; p.stillT = 0; if (k.team === 0 && S.mode === "game") S.ctrl = k;
+    }
   }
 
   function scoreGoal(team) {
@@ -2973,14 +3016,14 @@ const HockeyGame = (() => {
     }
   }
   function drawTitle() {
-    const pw = Math.min(620, W - 40), ph = 420, px = W / 2 - pw / 2, py = H / 2 - ph / 2 - 20;
+    const pw = Math.min(620, W - 40), ph = 464, px = W / 2 - pw / 2, py = H / 2 - ph / 2 - 24;
     panel(px, py, pw, ph);
     hughgleWord(W / 2, py + 58, 48);
     txt("POND HOCKEY", W / 2, py + 100, 34, "#c5221f", "center", 0);
     ctx.font = "italic 13px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
     ctx.fillText("A Hughgle Doodle  •  Fall Games  •  3-on-3 with goalies", W / 2, py + 122);
     const rows = menuRows(); S.menuBtns = [];
-    const labels = { mode: "MODE", opp: "OPPONENT", len: "PERIODS" };
+    const labels = { mode: "MODE", diff: "DIFFICULTY", opp: "OPPONENT", len: "PERIODS" };
     rows.forEach((row, i) => {
       const y = py + 140 + i * 44, on = MENU.row === i;
       ctx.fillStyle = on ? "#e8f0fe" : "#f8f9fa"; rr(ctx, px + 30, y, pw - 60, 36, 12); ctx.fill();
@@ -2988,6 +3031,7 @@ const HockeyGame = (() => {
       ctx.font = "900 13px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "left"; ctx.fillText(labels[row], px + 46, y + 23);
       let val = "";
       if (row === "mode") val = MENU.mode === 0 ? "🏆 PLAYOFFS  (beat 3 teams for the cup)" : "🏒 QUICK GAME";
+      if (row === "diff") val = EASY() ? "🙂 EASY MODE  (slower foes, leaky goalie)" : "⚔ NORMAL";
       if (row === "opp") val = `${TEAMS[MENU.opp].name}  ${["", "(easy)", "(medium)", "(hard)"][MENU.opp]}`;
       if (row === "len") val = `${LENS[MENU.len].name} per period  (3 periods)`;
       ctx.font = "900 14px Arial"; ctx.fillStyle = on ? "#1a73e8" : "#202124"; ctx.textAlign = "center"; ctx.fillText(`◀  ${val}  ▶`, px + pw / 2 + 36, y + 23);
