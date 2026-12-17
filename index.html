@@ -973,7 +973,9 @@ const FootballGame = (() => {
   const US = { name: "HUGHGLE", short: "HUG", jersey: HC.blue, dark: "#1a4fb8", helmet: HC.blue, stripe: HC.yellow, num: "#fff" };
   const QLENS = [{ name: "2:00", t: 120 }, { name: "3:00", t: 180 }, { name: "4:00", t: 240 }];
   const MENU = { row: 0, opp: 1, len: 1, hard: 0 };
-  const HARD = () => MENU.hard === 1;
+  const HARD = () => MENU.hard >= 1;          // Ethan mode includes everything Hard mode does…
+  const ETHAN = () => MENU.hard === 2;         // …and then a LOT more
+  const TEAM_ETHAN = { name: "TEAM ETHAN", short: "ETH", jersey: "#1b1033", dark: "#000000", helmet: "#d500f9", stripe: "#d500f9", num: "#e040fb" };
   let record = { w: 0, l: 0 };
   try { record = JSON.parse(localStorage.getItem("hughgleBowlRecord") || '{"w":0,"l":0}'); } catch (e) {}
 
@@ -1017,16 +1019,18 @@ const FootballGame = (() => {
   // ------------------------------------------------------------ game state
   function newGame(mode) {
     S = {
-      mode, t: 0, opp: hardify(OPPS[MENU.opp]), hard: HARD(), score: [0, 0], quarter: 1, clock: QLENS[MENU.len].t,
+      mode, t: 0, opp: hardify(OPPS[MENU.opp]), hard: HARD(), ethan: ETHAN(), score: [0, 0], quarter: 1, clock: QLENS[MENU.len].t,
       poss: 0, los: 25, toGo: 10, down: 1, phase: "call", phaseT: 0, play: null, callIdx: 0, defCall: "base",
       players: [], ball: null, carrier: null, ctrl: null, cam: { y: yardToY(25) - 150 },
       particles: [], popups: [], fx: [], trail: [], kick: null, over: false, overT: 0, paused: false,
       stats: { rushYds: 0, passYds: 0, tds: 0, comp: 0, att: 0, sacks: 0, ints: 0, tackles: 0 },
     };
+    if (mode === "game" && ETHAN()) { S.score[1] = 7; S.popups.push({ text: "😈 ETHAN BOSS LEVEL", color: "#e040fb", big: true, sub: "Team Ethan starts up 7–0. Good luck.", t: 0 }); }
     if (mode === "title") { S.demo = true; setupPlay("run"); snap(); }
     else goCall();
   }
   function hardify(o) {
+    if (ETHAN()) return { ...o, ...TEAM_ETHAN, speed: 1.24, tackle: 0.995, cover: 1.5, sim: 1 };
     if (!HARD()) return o;
     // 🔥 HARD MODE: faster, stickier, smarter — and their name gets scarier
     return { ...o, speed: o.speed * 1.08, tackle: Math.min(0.98, o.tackle + 0.06), cover: o.cover + 0.12, sim: o.sim + 0.2 };
@@ -1035,7 +1039,7 @@ const FootballGame = (() => {
   const dirOf = () => S.poss === 0 ? -1 : 1;              // which way the offense runs on screen
   const posY = yd => S.poss === 0 ? -yd * YD : -(100 - yd) * YD;
   const yardOf = y => S.poss === 0 ? -y / YD : 100 + y / YD;
-  const TK0 = () => [0, 0.8, 0.72, 0.64][MENU.opp] - (HARD() ? 0.14 : 0);      // how well OUR computer defenders tackle
+  const TK0 = () => [0, 0.8, 0.72, 0.64][MENU.opp] - (ETHAN() ? 0.32 : HARD() ? 0.14 : 0);      // how well OUR computer defenders tackle
 
   // ------------------------------------------------------------ formation + play setup
   function mk(team, role, x, y, num) {
@@ -1143,7 +1147,7 @@ const FootballGame = (() => {
     if (k === "left" || k === "right") {
       const d = k === "left" ? -1 : 1;
       if (rows[MENU.row] === "opp") MENU.opp = ((MENU.opp - 1 + d + 3) % 3) + 1;
-      else if (rows[MENU.row] === "hard") MENU.hard = 1 - MENU.hard;
+      else if (rows[MENU.row] === "hard") MENU.hard = (MENU.hard + d + 3) % 3;
       else MENU.len = (MENU.len + d + QLENS.length) % QLENS.length;
       sfx.tick(); return;
     }
@@ -1232,7 +1236,7 @@ const FootballGame = (() => {
     }
     const tx = clamp(p.x + ax + (p.x > HALF_W - 90 ? -60 : p.x < -HALF_W + 90 ? 60 : 0), -HALF_W + 40, HALF_W - 40);
     moveToward(p, tx, p.y + dir * 200, 275 * (p.speed || 1), dt, 1100);
-    if (p.team === 1 && p.jukeCD <= 0 && Math.random() < dt * (HARD() ? 1.1 : 0.6) * S.opp.speed) { p.juke = 0.3; p.jukeCD = 1.6; }
+    if (p.team === 1 && p.jukeCD <= 0 && Math.random() < dt * (ETHAN() ? 1.8 : HARD() ? 1.1 : 0.6) * S.opp.speed) { p.juke = 0.3; p.jukeCD = 1.6; }
   }
 
   function updateLive(dt) {
@@ -1263,7 +1267,7 @@ const FootballGame = (() => {
         if (ix || iy) { const l = Math.hypot(ix, iy); moveToward(p, p.x + ix / l * 100, p.y + iy / l * 100, mx, dt, 1300); }
         else if (b.state === "air" && b.flight.target === p) moveToward(p, b.flight.x1, b.flight.y1, 290, dt, 1500);   // auto-run to the catch spot
         else { p.vx *= 1 - 5 * dt; p.vy *= 1 - 5 * dt; }
-        p.stamina = spr && (ix || iy) ? Math.max(0, p.stamina - dt * (HARD() ? 0.85 : 0.6)) : Math.min(1, p.stamina + dt * 0.14);
+        p.stamina = spr && (ix || iy) ? Math.max(0, p.stamina - dt * (ETHAN() ? 1.2 : HARD() ? 0.85 : 0.6)) : Math.min(1, p.stamina + dt * 0.14);
         continue;
       }
       if (isOff) {
@@ -1358,7 +1362,7 @@ const FootballGame = (() => {
       if (d.team === car.team || d.stun > 0 || (d.engaged && d.engaged.engaged === d)) continue;
       const dd = Math.hypot(d.x - car.x, d.y - car.y);
       if (dd < P_R * 2 + (d.dive > 0 ? 9 : car.team === 0 ? 7 : 3)) {
-        if (car.juke > 0 && Math.random() < (car.team === 0 ? (HARD() ? 0.3 : 0.48) : (HARD() ? 0.6 : 0.45))) { d.stun = 0.6; if (car.team === 0) popup("JUKED!", HC.yellow); dust(d.x, d.y, 6); continue; }
+        if (car.juke > 0 && Math.random() < (car.team === 0 ? (ETHAN() ? 0.12 : HARD() ? 0.3 : 0.48) : (ETHAN() ? 0.8 : HARD() ? 0.6 : 0.45))) { d.stun = 0.6; if (car.team === 0) popup("JUKED!", HC.yellow); dust(d.x, d.y, 6); continue; }
         let p;
         if (car.team === 0) p = S.opp.tackle * (keys.sprint ? 0.95 : 1);
         else p = human(d) ? (d.dive > 0 ? 0.96 : 0.82) : TK0();
@@ -1378,7 +1382,7 @@ const FootballGame = (() => {
     let dd = 1e9, dman = null;
     for (const d of S.players) if (d.team !== o) { const q = Math.hypot(d.x - b.x, d.y - b.y); if (q < dd) { dd = q; dman = d; } }
     const humanDef = o === 1 && dman === S.ctrl;
-    const catchP = o === 0 ? (dd > 45 ? 0.93 : dd > 24 ? 0.6 : 0.3) : (dd > 40 ? 0.97 : dd > 22 ? 0.8 : 0.5) * (HARD() ? 1.02 : 0.92) * (humanDef && dd < 26 ? 0.6 : 1);
+    const catchP = o === 0 ? (dd > 45 ? 0.93 : dd > 24 ? 0.6 : 0.3) * (ETHAN() ? 0.8 : 1) : (dd > 40 ? 0.97 : dd > 22 ? 0.8 : 0.5) * (ETHAN() ? 1.1 : HARD() ? 1.02 : 0.92) * (humanDef && dd < 26 ? (ETHAN() ? 0.85 : 0.6) : 1);
     if (rd < (o === 0 ? 34 : 42) && Math.random() < catchP) {
       b.state = "held"; b.holder = r; S.carrier = r; S.trail = [];
       sfx.catch();
@@ -1456,7 +1460,7 @@ const FootballGame = (() => {
     // the computer decides: go for it, kick, or punt
     setupPlay("run");
     const fg = 100 - S.los + 17;
-    if ((S.toGo <= 2 && S.los >= 40) || (HARD() && S.toGo <= 4 && S.los >= 35)) { popup(`${S.opp.short} GO FOR IT!`, "#ffcc80", true); S.phase = "call"; S.callIdx = 0; return; }
+    if ((S.toGo <= 2 && S.los >= 40) || (HARD() && S.toGo <= 4 && S.los >= 35) || (ETHAN() && S.toGo <= 7)) { popup(`${S.opp.short} GO FOR IT!`, "#ffcc80", true); S.phase = "call"; S.callIdx = 0; return; }
     if (fg <= 47) {
       const good = Math.random() < clamp(1.05 - (fg - 20) * 0.017 + S.opp.sim * 0.2, 0.3, 0.97);
       sfx.kick(); S.phase = "result"; S.phaseT = 1.8;
@@ -1483,7 +1487,7 @@ const FootballGame = (() => {
     } else {
       sfx.bad();
       let sub;
-      if (Math.random() < (HARD() ? 0.35 : 0.15)) { const ok = Math.random() < 0.5; if (ok) S.score[1] += 2; sub = ok ? "went for 2 — GOOD" : "went for 2 — STOPPED!"; }
+      if (Math.random() < (ETHAN() ? 1 : HARD() ? 0.35 : 0.15)) { const ok = Math.random() < (ETHAN() ? 0.85 : 0.5); if (ok) S.score[1] += 2; sub = ok ? "went for 2 — GOOD" : "went for 2 — STOPPED!"; }
       else { const pat = Math.random() < 0.94; if (pat) S.score[1] += 1; sub = pat ? "extra point good" : "extra point missed!"; }
       popup(`${S.opp.short} TOUCHDOWN`, "#ff8a80", true, sub);
       S.after = () => thenDo(10, () => changePoss(0, 25));
@@ -1512,7 +1516,7 @@ const FootballGame = (() => {
   function startKick(kind) {
     const dist = kind === "pat" ? 20 : 100 - S.los + 17;
     S.phase = "kick";
-    S.kick = { kind, dist, stage: "aim", aim: 0, aimV: 1, power: 0, t: 0, result: null, need: clamp(0.35 + (dist - 20) / 50, 0.35, 0.98), window: clamp(0.34 - (dist - 20) * 0.0055, 0.1, 0.34) * (HARD() ? 0.75 : 1), flight: 0 };
+    S.kick = { kind, dist, stage: "aim", aim: 0, aimV: 1, power: 0, t: 0, result: null, need: clamp(0.35 + (dist - 20) / 50, 0.35, 0.98), window: clamp(0.34 - (dist - 20) * 0.0055, 0.1, 0.34) * (ETHAN() ? 0.5 : HARD() ? 0.75 : 1), flight: 0 };
   }
   function kickPress(k) {
     const K = S.kick; if (!K || !(k === "action" || k === "enter")) return;
@@ -1563,6 +1567,7 @@ const FootballGame = (() => {
     S.over = true; S.overT = 0; S.phase = "over";
     const won = S.score[0] > S.score[1];
     if (won && S.hard) { record.hw = (record.hw || 0) + 1; }
+    if (won && S.ethan) { record.ew = (record.ew || 0) + 1; }
     if (won) { record.w++; sfx.td(); for (let i = 0; i < 10; i++) setTimeout(() => S && firework(), i * 260); } else record.l++;
     try { localStorage.setItem("hughgleBowlRecord", JSON.stringify(record)); } catch (e) {}
   }
@@ -1777,7 +1782,7 @@ const FootballGame = (() => {
   function scoreboard() {
     const w = 480, x = W / 2 - w / 2, y = 10;
     ctx.fillStyle = "rgba(19,33,63,.9)"; rr(ctx, x, y, w, 60, 14); ctx.fill();
-    if (S.hard) { ctx.fillStyle = "#ea4335"; rr(ctx, W / 2 - 46, y + 58, 92, 20, 8); ctx.fill(); ctx.font = "900 11px Arial"; ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText("🔥 HARD MODE", W / 2, y + 72); }
+    if (S.hard) { const ew = S.ethan ? 70 : 46; ctx.fillStyle = S.ethan ? "#7b1fa2" : "#ea4335"; rr(ctx, W / 2 - ew, y + 58, ew * 2, 20, 8); ctx.fill(); ctx.font = "900 11px Arial"; ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(S.ethan ? "😈 ETHAN BOSS LEVEL" : "🔥 HARD MODE", W / 2, y + 72); }
     ctx.fillStyle = US.jersey; rr(ctx, x + 10, y + 12, 38, 36, 8); ctx.fill();
     ctx.fillStyle = S.opp.jersey; rr(ctx, x + w - 48, y + 12, 38, 36, 8); ctx.fill();
     ctx.font = "900 11px Arial"; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.fillText("HUG", x + 29, y + 34);
@@ -1889,7 +1894,7 @@ const FootballGame = (() => {
     panel(px, py, pw, ph);
     hughgleWord(W / 2, py + 50, 32);
     ctx.textAlign = "center"; ctx.font = "900 22px Arial"; ctx.fillStyle = won ? "#e37400" : "#202124";
-    ctx.fillText(won && S.hard ? "🔥 YOU BEAT HARD MODE!!" : won ? "🏈 YOU WON THE HUGHGLE BOWL!" : S.score[0] === S.score[1] ? "It's a tie!" : "Tough loss — run it back!", W / 2, py + 86);
+    ctx.fillText(won && S.ethan ? "😱 YOU BEAT ETHAN!!! LEGEND!" : !won && S.ethan ? "😈 Ethan wins. Almost nobody beats him." : won && S.hard ? "🔥 YOU BEAT HARD MODE!!" : won ? "🏈 YOU WON THE HUGHGLE BOWL!" : S.score[0] === S.score[1] ? "It's a tie!" : "Tough loss — run it back!", W / 2, py + 86);
     txt(`${S.score[0]}  –  ${S.score[1]}`, W / 2, py + 142, 46, won ? HC.yellow : "#fff", "center", 8);
     ctx.font = "bold 13px Arial"; ctx.fillStyle = "#5f6368";
     ctx.fillText(`HUGHGLE vs ${S.opp.name}`, W / 2, py + 168);
@@ -1910,12 +1915,12 @@ const FootballGame = (() => {
   function drawTitle() {
     const pw = Math.min(620, W - 40), ph = 464, px = W / 2 - pw / 2, py = H / 2 - ph / 2 - 24;
     panel(px, py, pw, ph);
-    if (HARD()) { ctx.save(); ctx.strokeStyle = "#ea4335"; ctx.lineWidth = 4; ctx.shadowColor = "#ff6d00"; ctx.shadowBlur = 18 + Math.sin(S.t * 6) * 8; rr(ctx, px, py, pw, ph, 22); ctx.stroke(); ctx.restore(); }
+    if (HARD()) { ctx.save(); ctx.strokeStyle = ETHAN() ? "#d500f9" : "#ea4335"; ctx.lineWidth = ETHAN() ? 6 : 4; ctx.shadowColor = ETHAN() ? "#d500f9" : "#ff6d00"; ctx.shadowBlur = 18 + Math.sin(S.t * 6) * 8; rr(ctx, px, py, pw, ph, 22); ctx.stroke(); ctx.restore(); }
     hughgleWord(W / 2, py + 58, 48);
-    txt(HARD() ? "BOWL 🔥" : "BOWL", W / 2, py + 100, 36, "#d81b60", "center", 0);
+    txt(ETHAN() ? "BOWL 😈" : HARD() ? "BOWL 🔥" : "BOWL", W / 2, py + 100, 36, "#d81b60", "center", 0);
     ctx.font = "italic 13px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
     ctx.fillText("A Hughgle Doodle  •  Spring Games  •  4 quarters of football", W / 2, py + 122);
-    const rows = [["OPPONENT", `${OPPS[MENU.opp].name}  ${["", "(easy)", "(medium)", "(hard)"][MENU.opp]}`], ["DIFFICULTY", HARD() ? "🔥 HARD MODE  (faster, tougher, no mercy)" : "NORMAL"], ["QUARTERS", `${QLENS[MENU.len].name} each`]];
+    const rows = [["OPPONENT", ETHAN() ? "TEAM ETHAN 😈" : `${OPPS[MENU.opp].name}  ${["", "(easy)", "(medium)", "(hard)"][MENU.opp]}`], ["DIFFICULTY", ETHAN() ? "😈 ETHAN BOSS LEVEL  (almost impossible)" : HARD() ? "🔥 HARD MODE  (faster, tougher, no mercy)" : "NORMAL"], ["QUARTERS", `${QLENS[MENU.len].name} each`]];
     S.menuBtns = [];
     rows.forEach(([lab, val], i) => {
       const y = py + 140 + i * 44, on = MENU.row === i;
@@ -1930,7 +1935,7 @@ const FootballGame = (() => {
       ctx.font = "bold 13px Arial"; ctx.fillStyle = "#1a73e8"; ctx.textAlign = "right"; ctx.fillText(k, W / 2 - 14, cy + i * 20);
       ctx.font = "13px Arial"; ctx.fillStyle = "#3c4043"; ctx.textAlign = "left"; ctx.fillText(v, W / 2, cy + i * 20);
     });
-    ctx.font = "bold 12px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center"; ctx.fillText(`Your record: ${record.w} W – ${record.l} L${record.hw ? `   •   🔥 Hard-mode wins: ${record.hw}` : ""}`, W / 2, py + ph - 18);
+    ctx.font = "bold 12px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center"; ctx.fillText(`Your record: ${record.w} W – ${record.l} L${record.hw ? `   •   🔥 Hard wins: ${record.hw}` : ""}${record.ew ? `   •   😈 Ethan beaten: ${record.ew}` : ""}`, W / 2, py + ph - 18);
     const pulse = 1 + Math.sin(S.t * 5) * 0.04;
     ctx.save(); ctx.translate(W / 2, py + ph + 34); ctx.scale(pulse, pulse);
     ctx.fillStyle = "#d81b60"; rr(ctx, -160, -24, 320, 48, 24); ctx.fill();
@@ -3477,11 +3482,6 @@ const RaceGame = (() => {
     { name: "SUNNY", color: "#f9ab00", dark: "#c27c00", light: "#fde293", helmet: "#7b1fa2", num: "4" },
   ];
 
-  // 😈 ETHAN — the boss. Faster than you, never slows down, and he LOVES throwing shells.
-  const ETHAN = { name: "ETHAN", color: "#1b1033", dark: "#000000", light: "#b388ff", helmet: "#d500f9", num: "13", boss: true };
-  const BOSS = () => MENU.mode === 3;
-  let ethanWins = 0;
-  try { ethanWins = +localStorage.getItem("hughgleBeatEthan") || 0; } catch (e) {}
   function newKart(def, idx, lane, isPlayer) {
     const i = wrap(idx);
     return {
@@ -3503,10 +3503,8 @@ const RaceGame = (() => {
     if (CUP && CUP.race > 0) order = RACERS.map((r, i) => i).sort((a, b) => (CUP.points[RACERS[a].name] || 0) - (CUP.points[RACERS[b].name] || 0));
     order.forEach((ri, k) => {
       const row = k >> 1, col = k & 1;
-      const def = BOSS() && ri === 5 ? ETHAN : RACERS[ri];
-      karts.push(newKart(def, -10 - row * 7 - col * 3, col ? 45 : -45, ri === 0));
+      karts.push(newKart(RACERS[ri], -10 - row * 7 - col * 3, col ? 45 : -45, ri === 0));
     });
-    if (BOSS()) for (const k of karts) { if (k.boss) { k.ai.skill = 1.2; k.ai.boss = true; k.ethanItemT = 4; } else if (k.ai && !k.isPlayer) k.ai.skill *= 0.92; }
     S = {
       mode, t: 0, raceT: 0, countdown: 3.6, started: false, karts, player: karts.find(k => k.isPlayer),
       boxes: [], hazards: [], shells: [], particles: [], skids: [], popups: [], fx: [],
@@ -3564,14 +3562,14 @@ const RaceGame = (() => {
     if (k === "drift") tryDrift(S.player, steerInput());
   }
   const steerInput = () => (keys.right || touch.right ? 1 : 0) - (keys.left || touch.left ? 1 : 0);
-  function startRace() { au(); reset("race"); startEngine(); if (BOSS()) { popup("😈 ETHAN BOSS LEVEL", "#e040fb", true, "finish ahead of ETHAN to win"); } }
-  function menuRows() { return MENU.mode === 1 ? ["mode", "track", "cc"] : MENU.mode === 3 ? ["mode"] : ["mode", "cc"]; }
+  function startRace() { au(); reset("race"); startEngine(); }
+  function menuRows() { return MENU.mode === 1 ? ["mode", "track", "cc"] : ["mode", "cc"]; }
   function menuKey(k) {
     const rows = menuRows();
     if (k === "up" || k === "down") { MENU.row = (MENU.row + (k === "up" ? -1 : 1) + rows.length) % rows.length; tone(660, 0.05, "square", 0.04); return; }
     if (k === "left" || k === "right") {
       const d = k === "left" ? -1 : 1, row = rows[MENU.row];
-      if (row === "mode") { MENU.mode = (MENU.mode + d + 4) % 4; MENU.row = 0; if (MENU.mode === 2) { loadRandom(); reset("title"); } else previewTrack(MENU.mode === 0 ? 0 : MENU.mode === 3 ? 2 : MENU.track); }
+      if (row === "mode") { MENU.mode = (MENU.mode + d + 3) % 3; MENU.row = 0; if (MENU.mode === 2) { loadRandom(); reset("title"); } else previewTrack(MENU.mode === 0 ? 0 : MENU.track); }
       if (row === "track") { MENU.track = (MENU.track + d + THEMES.length) % THEMES.length; previewTrack(MENU.track); }
       if (row === "cc") MENU.cc = (MENU.cc + d + CC.length) % CC.length;
       tone(880, 0.05, "square", 0.04);
@@ -3583,7 +3581,6 @@ const RaceGame = (() => {
   function beginFromMenu() {
     if (MENU.mode === 0) { CUP = { race: 0, points: {}, last: {} }; RACERS.forEach(r => CUP.points[r.name] = 0); loadTrack(0); }
     else if (MENU.mode === 2) { CUP = null; if (!TH.sky) loadRandom(); }
-    else if (MENU.mode === 3) { CUP = null; MENU.cc = 2; loadTrack(2); }
     else { CUP = null; loadTrack(MENU.track); }
     startRace();
   }
@@ -3591,7 +3588,7 @@ const RaceGame = (() => {
     if (CUP.race < THEMES.length - 1) { CUP.race++; loadTrack(CUP.race); startRace(); }
     else { S.mode = "podium"; S.podT = 0; stopEngine(); finishCup(); }
   }
-  function toMenu() { CUP = null; stopEngine(); if (MENU.mode === 2) loadRandom(); else loadTrack(MENU.mode === 0 ? 0 : MENU.mode === 3 ? 2 : MENU.track); reset("title"); }
+  function toMenu() { CUP = null; stopEngine(); if (MENU.mode === 2) loadRandom(); else loadTrack(MENU.mode === 0 ? 0 : MENU.track); reset("title"); }
   function raceAgain() { if (MENU.mode === 2 && TH.sky) loadRandom(); startRace(); }
   function cupStandings() { return RACERS.map(r => ({ name: r.name, color: r.color, pts: CUP.points[r.name] || 0, me: r.name === "HUGH" })).sort((a, b) => b.pts - a.pts); }
   function finishCup() {
@@ -3626,7 +3623,6 @@ const RaceGame = (() => {
   function giveBoost(k, t) { k.boost = Math.max(k.boost, t); k.v = Math.max(k.v, 520); if (k.isPlayer) { sfx.boost(); S.shake = Math.max(S.shake, 2); } }
   function spinOut(k, t, why) {
     if (k.star > 0 || k.invuln > 0 || k.finished) return false;
-    if (k.boss) { t *= 0.4; if (why && /banana/i.test(why) && Math.random() < 0.6) return false; }
     const lost = Math.min(3, k.coins); k.coins -= lost;
     for (let n = 0; n < lost; n++) part(k.x, k.y, R(-160, 160), R(-160, 160), 0.7, 5, "#ffd54f", { glow: true });
     k.spin = t; k.spinDir = Math.random() < 0.5 ? -1 : 1; k.drift = 0; k.driftCharge = 0; k.boost = 0; k.v *= 0.35; k.invuln = t + 0.6;
@@ -3850,17 +3846,6 @@ const RaceGame = (() => {
     // rubber banding against the player
     const gap = (k.total - S.player.total) / T.N;
     ai.rubber = gap > 0.12 ? 0.9 : gap < -0.12 ? 1.07 : 1;
-    if (ai.boss) {
-      ai.rubber = gap < -0.02 ? 1.12 : 1.02;        // never lets up, rockets back if you pass him
-      if (S.mode === "race" && S.started) {
-        k.ethanItemT -= dt;
-        if (k.ethanItemT <= 0 && !k.item && k.roulette <= 0) {
-          const ahead = S.player.total > k.total;
-          k.item = ahead ? (Math.random() < 0.7 ? "seeker" : "bolt") : (Math.random() < 0.6 ? "banana" : "shell"); k.itemCount = 1; k.itemUseT = R(0.3, 1);
-          k.ethanItemT = R(4.5, 7);
-        }
-      }
-    }
     if (S.mode === "title") ai.rubber = 1;
     // AI drifts through long bends
     if (!TH.sky && bend > 0.6 && k.v > 330 && !k.drift && Math.random() < dt * 2) tryDrift(k, Math.sign(st.steer));
@@ -3999,16 +3984,6 @@ const RaceGame = (() => {
   function playerFinished(k) {
     sfx.win(); S.flash = 1;
     const place = k.finishPlace;
-    if (BOSS()) {
-      const ethan = S.karts.find(q => q.boss);
-      S.beatEthan = !ethan.finished;
-      if (S.beatEthan) {
-        ethanWins++; try { localStorage.setItem("hughgleBeatEthan", ethanWins); } catch (e) {}
-        popup("YOU BEAT ETHAN!!!", HC.yellow, true, "the boss is DOWN");
-        for (let i = 0; i < 16; i++) setTimeout(() => S && launchFirework(), i * 200);
-      } else popup("ETHAN WINS 😈", "#e040fb", true, "so close… try again");
-      return;
-    }
     popup(place === 1 ? "YOU WIN!" : `${ord(place)} PLACE!`, place === 1 ? HC.yellow : "#fff", true, `Time ${fmt(k.finishTime)}`);
     if (place === 1) for (let i = 0; i < 6; i++) setTimeout(() => S && launchFirework(), i * 250);
     if (!bestTime || k.finishTime < bestTime) { bestTime = k.finishTime; S.newBest = true; try { localStorage.setItem(bestKey(), bestTime); } catch (e) {} }
@@ -4365,18 +4340,11 @@ const RaceGame = (() => {
         c.fillStyle = HC.yellow; c.beginPath(); c.moveTo(k.x - 8, by - 2); c.lineTo(k.x + 8, by - 2); c.lineTo(k.x, by + 6); c.closePath(); c.fill();
         continue;
       }
-      if (k.boss) {
-        c.save(); c.globalCompositeOperation = "lighter";
-        const ag = c.createRadialGradient(k.x, k.y, 5, k.x, k.y, 70 + Math.sin(S.t * 8) * 8); ag.addColorStop(0, "rgba(213,0,249,.45)"); ag.addColorStop(1, "rgba(213,0,249,0)");
-        c.fillStyle = ag; c.beginPath(); c.arc(k.x, k.y, 80, 0, TAU); c.fill(); c.restore();
-        if (Math.random() < 0.4) part(k.x + R(-16, 16), k.y + R(-16, 16), R(-30, 30), R(-30, 30), 0.5, R(2, 4), Math.random() < 0.5 ? "#e040fb" : "#7c4dff", { glow: true });
-      }
       c.save(); c.translate(k.x, k.y - 40);
       c.font = "bold 13px Arial"; c.textAlign = "center"; c.textBaseline = "middle";
-      const nm = k.boss ? "😈 ETHAN" : k.name;
-      const tw = c.measureText(nm).width + 14;
-      c.fillStyle = k.boss ? "rgba(120,0,160,.9)" : "rgba(19,33,63,.75)"; rr(c, -tw / 2, -10, tw, 20, 10); c.fill();
-      c.fillStyle = k.isPlayer ? HC.yellow : "#fff"; c.fillText(nm, 0, 1);
+      const tw = c.measureText(k.name).width + 14;
+      c.fillStyle = "rgba(19,33,63,.75)"; rr(c, -tw / 2, -10, tw, 20, 10); c.fill();
+      c.fillStyle = k.isPlayer ? HC.yellow : "#fff"; c.fillText(k.name, 0, 1);
       c.restore();
     }
     c.restore();
@@ -4678,18 +4646,6 @@ const RaceGame = (() => {
     const p = S.player;
     if (S.mode === "title") return drawTitle();
     if (S.mode === "podium") return drawPodium();
-    if (BOSS() && S.mode === "race") {
-      const e = S.karts.find(q => q.boss);
-      if (e) {
-        const gap = (e.total - p.total) * T.step / 10;   // metres-ish
-        const ahead = gap > 0, w = 300, x = W / 2 - w / 2, y = 14;
-        ctx.fillStyle = "rgba(40,0,60,.85)"; rr(ctx, x, y, w, 46, 14); ctx.fill();
-        ctx.strokeStyle = "#e040fb"; ctx.lineWidth = 2.5; rr(ctx, x, y, w, 46, 14); ctx.stroke();
-        ctx.font = "900 13px Arial"; ctx.textAlign = "center"; ctx.fillStyle = "#e040fb"; ctx.fillText("😈 ETHAN BOSS LEVEL", W / 2, y + 18);
-        ctx.font = "bold 14px Arial"; ctx.fillStyle = ahead ? "#ff8a80" : "#69f0ae";
-        ctx.fillText(ahead ? `Ethan is ${Math.round(gap)} m AHEAD` : `You're ${Math.round(-gap)} m ahead — he's coming…`, W / 2, y + 37);
-      }
-    }
     // position
     const place = p.place + 1;
     const pc = place === 1 ? HC.yellow : place === 2 ? "#e0e0e0" : place === 3 ? "#ffab76" : "#fff";
@@ -4800,7 +4756,7 @@ const RaceGame = (() => {
     ctx.font = "italic 13px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "center";
     ctx.fillText(`A Hughgle Doodle  •  Summer Games  •  ${LAPS} laps a race vs 5 racers`, W / 2, py + 124);
     // kart lineup
-    (BOSS() ? [...RACERS.slice(0, 5), ETHAN] : RACERS).forEach((r, i) => {
+    RACERS.forEach((r, i) => {
       const k = { ...r, x: W / 2 - 200 + i * 80, y: py + 158, a: -Math.PI / 2 + Math.sin(S.t * 2 + i) * 0.15, steer: 0, drift: 0, isPlayer: i === 0 };
       drawKart(ctx, k, 0.95);
       ctx.font = "bold 10px Arial"; ctx.fillStyle = i === 0 ? HC.red : "#5f6368"; ctx.textAlign = "center"; ctx.fillText(r.name, k.x, py + 200);
@@ -4815,7 +4771,7 @@ const RaceGame = (() => {
       if (on) { ctx.strokeStyle = HC.blue; ctx.lineWidth = 2.5; rr(ctx, px + 30, y, pw - 60, 36, 12); ctx.stroke(); }
       ctx.font = "900 13px Arial"; ctx.fillStyle = "#5f6368"; ctx.textAlign = "left"; ctx.fillText(labels[row], px + 46, y + 23);
       let val = "";
-      if (row === "mode") val = MENU.mode === 0 ? "🏆 HUGHGLE CUP  (all 3 tracks)" : MENU.mode === 1 ? "🏁 SINGLE RACE" : MENU.mode === 2 ? "🌈 RANDOM ROAD  (new sky track + jumps!)" : `😈 ETHAN BOSS LEVEL  (150cc, nearly impossible)${ethanWins ? "  ✔ beaten " + ethanWins + "×" : ""}`;
+      if (row === "mode") val = MENU.mode === 0 ? "🏆 HUGHGLE CUP  (all 3 tracks)" : MENU.mode === 1 ? "🏁 SINGLE RACE" : "🌈 RANDOM ROAD  (new sky track + jumps!)";
       if (row === "track") val = `${THEMES[MENU.track].icon} ${THEMES[MENU.track].name}`;
       if (row === "cc") val = CC[MENU.cc].name + (MENU.cc === 0 ? "  (chill)" : MENU.cc === 2 ? "  (super fast!)" : "");
       ctx.font = "900 15px Arial"; ctx.fillStyle = on ? "#1a73e8" : "#202124"; ctx.textAlign = "center"; ctx.fillText(`◀  ${val}  ▶`, px + pw / 2 + 30, y + 24);
@@ -4849,9 +4805,9 @@ const RaceGame = (() => {
     hughgleWord(W / 2, py + 46, 30);
     const me = S.results.findIndex(r => r.me) + 1;
     ctx.textAlign = "center"; ctx.font = "900 19px Arial"; ctx.fillStyle = me === 1 ? "#e37400" : "#202124";
-    ctx.fillText(BOSS() ? (S.beatEthan ? "😱 YOU BEAT ETHAN — LEGEND!" : "😈 ETHAN WINS. Try again?") : me === 1 ? `🏆 YOU WON ${TH.name.toUpperCase()}!` : `You finished ${ord(me)} at ${TH.name}`, W / 2, py + 76);
+    ctx.fillText(me === 1 ? `🏆 YOU WON ${TH.name.toUpperCase()}!` : `You finished ${ord(me)} at ${TH.name}`, W / 2, py + 76);
     ctx.font = "bold 12px Arial"; ctx.fillStyle = "#80868b";
-    ctx.fillText(CUP ? `HUGHGLE CUP  •  RACE ${CUP.race + 1} of ${THEMES.length}  •  ${CC[MENU.cc].name}` : (BOSS() ? `ETHAN BOSS LEVEL  •  150cc  •  you've beaten him ${ethanWins}×` : `SINGLE RACE  •  ${CC[MENU.cc].name}`), W / 2, py + 96);
+    ctx.fillText(CUP ? `HUGHGLE CUP  •  RACE ${CUP.race + 1} of ${THEMES.length}  •  ${CC[MENU.cc].name}` : `SINGLE RACE  •  ${CC[MENU.cc].name}`, W / 2, py + 96);
     const rows = CUP ? cupStandings().map(s => ({ ...s, res: S.results.find(r => r.name === s.name) })) : S.results;
     const top = CUP ? 132 : 112;
     if (CUP) { ctx.font = "900 12px Arial"; ctx.fillStyle = "#1a73e8"; ctx.textAlign = "left"; ctx.fillText("CUP STANDINGS", px + 34, py + 120); ctx.textAlign = "right"; ctx.fillText("THIS RACE", px + pw - 96, py + 120); ctx.fillText("TOTAL", px + pw - 34, py + 120); }
